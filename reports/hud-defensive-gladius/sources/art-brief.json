@@ -1,0 +1,29 @@
+{
+  "tool": "ImageGen",
+  "edit_target": "reports/hud-defensive-sword-front/sources/defensive.png",
+  "references": [
+    {
+      "purpose": "Roman sword hilt silhouette",
+      "title": "Glaive militaire avec manche en os et ivoire",
+      "author": "Site et Musée romains d’Avenches, photo NVP3D",
+      "url": "https://aventicum.org/fr/collection/objets-en-ivoire"
+    },
+    {
+      "purpose": "Materials and shading at game size",
+      "source": "Original Rise of Rome command and technology icon frames in the workspace"
+    }
+  ],
+  "edits": [
+    "Precise-object-edit of image 1: the classic Age of Empires: Rise of Rome defensive stance command icon. Replace the entire sword with an antique ROMAN POMPEII-TYPE GLADIUS based on the actual Avenches museum hilt in image 2. Images 1 / 2 / 3 have DIFFERENT roles. Image 1 fixes only the existing shield, composition and transparency. Image 2 governs the OUTLINE AND PROPORTIONS of the grip, handguard and pommel; draw the object in its period of use, without archaeological corrosion. Image 3 gives the exact late-1990s game palette logic and rendering of the iron, especially the small painted tools below, and supplies no shapes. Deliver just one clean square RGBA icon.\nKeep the existing russet shield, rim, abrasions and iron boss at their exact positions and keep the sword in the foreground, descending diagonally from upper left to lower right across the shield. Keep both blade edges passing beyond the lower border with actual tip outside the image. The old sword in image 1 has a generic long straight crossbar, wooden tube and tiny silver ball. REMOVE ALL of this old hilt and do not borrow its contours. Use the distinctive Roman object in the museum photo: a squat, rounded slightly flattened oval END CAP, a slender section of light yellowish grey bone with three soft raised ridges creating shallow finger scallops, and a stubby thick, softly rounded oval block guard with a flat side against the blade, _very little overhang_ beyond the blade shoulders. The handguard looks like a compact rounded block, not a bar: no quillons, no extended arms. Bone and aged ivory gradient from grey ochre to warm smoky umber in shadow, distinctly different from cool grey steel; not white, not yellow gold, no metal ball. Scale all of these as one hilt maintaining the proportions in image 2. Image 2's grip is noticeably narrower than blade. Show whole hilt in upper left, preserve some space from the frame. Let the blade run in a lower, quieter value than the old one. Slim broadside iron with two subtle, asymmetrically lit facets, a few interrupted cold-grey highlights to suggest its edge; no long uniform white tracing or black outlining. Period naturalism captured in a tiny hand retouched 256-colour 1998 bitmap. Imagine the original artist painted directly from that museum object then simplified *at actual 50px scale*. Moderate tonal compression, slightly irregular matte shading and a tiny patch of selective light on the knuckle of the guard, no glossy toy highlights, no satin 3D bevels, no chunky exaggeration, no poster graphics, no overdone gritty textures, no engraved fantasy decorations. When scaled to 50x50 the eye should recognise the short guard, pale scalloped grip and rounded pommel together. Do not repaint the shield into another design. Transparent where both objects are absent, no solid or checker background, no words, no border or new objects.",
+    "Refine the existing historical late-1990s game icon (image 1) for a more believable, restrained material rendering of ONLY THE SWORD. Preserve the identical russet shield pixels, crop, position and occupied area. The museum hilt in image 2 supplies form, and the original AoE command icons in image 3 supply the rendering target. The current sword still looks inflated, clean and cartoon-like: the scallops are rendered like bevelled chess-piece beads; the blade is a thick, smooth, regular silver plank. Strip those rounded highlights and shaded outlines. Use a side-lit, quiet, used period object study as the model. Pommel is a slightly flattened, irregular-sided low oval, showing a small oblique side plane in dark umber, guard a squat D-shaped block of aged amber-brown wood with only a very thin dull bronze end flange flush to the blade and no projections. Grip is STAINED warm grey-brown bone, noticeably lighter than the wooden guard and pommel, only three *shallow* carved ridges on a slender grip, continuous planar worn surface catching one diffuse light on the left. Do not make four shiny rings; the side profile of these small dimples should be barely scalloped like the museum piece. Materials: matte, cool old iron with a visible darker large facet and a secondary smaller broken lighter grey face towards upper left. Vary the edge light, economical, hand-touched dots and angular clusters like the 1997 sword blades and hammer heads in image 3. No long milled groove, no white border, no sparkle. Allow the metal edge to fall away into brown-grey at intervals. Make it still legible on a dark and ochre HUD. A feeling of scale and weight, avoiding miniature wooden-toy shading. No excessive scratches or noise. Shape and thickness must be visually plausible; leave pommel and guard narrower than in the first illustration, like a museum drawing, with the hand-sized grip fully visible. IMPORTANT: keep blade firmly across FRONT of shield descending along the same diagonal from upper LEFT toward bottom RIGHT. TIP IS FAR OUTSIDE CANVAS: broad constant-width iron must run off the lower edge towards bottom right. Preserve substantial size and clarity, this is for a 50 pixel square. No figures, no hands, no text or background. Transparent square PNG with the same shield and framing as image 1."
+  ],
+  "export": {
+    "size": [
+      50,
+      50
+    ],
+    "kernel": "lanczos3",
+    "palette": ".tmp/hud-pilot-palette.json",
+    "sharpenSigma": 0.55
+  }
+}

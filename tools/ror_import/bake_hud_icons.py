@@ -1,8 +1,8 @@
-"""Bake original command drawings into 50 px material-shaded HUD sprites.
+"""Bake painted command icons and vector formation drawings into 50 px HUD sprites.
 
-The SVGs supply silhouettes, colour and light. A flat material mask generated
-from the same paths confines the finish to each surface. No game assets, random
-generators at runtime, or graphics drivers are needed to rebuild the sprites.
+Command PNGs supply the finished paintings. Formation SVGs supply silhouettes,
+colour and light, with a material mask derived from the same paths. The bake
+runs offline and does not need the original game archives.
 """
 
 import argparse
@@ -161,14 +161,18 @@ def main():
     parser.add_argument("--check", action="store_true", help="Compare pixels with existing bakes without writing")
     args = parser.parse_args()
 
-    sources = sorted(SOURCE.glob("*/*.svg"))
+    vectors = sorted(SOURCE.glob("*/*.svg"))
+    paintings = sorted(SOURCE.glob("*/*.png"))
+    sources = vectors + paintings
     if not sources:
         parser.error("no editable HUD artwork found")
+    if len({source.with_suffix("") for source in sources}) != len(sources):
+        parser.error("a HUD icon has both an SVG and a painted PNG source")
     godot_path = Path(args.godot).expanduser()
     godot = str(godot_path.resolve()) if godot_path.is_file() else args.godot
     with tempfile.TemporaryDirectory(prefix="ror-hud-icons-", dir=args.work_dir) as directory:
         scratch = Path(directory).resolve()
-        for source in sources:
+        for source in vectors:
             (scratch / source.name).write_bytes(source.read_bytes())
             (scratch / f"{source.stem}.material.svg").write_bytes(material_svg(source))
         log = scratch / "godot.log"
@@ -186,11 +190,27 @@ def main():
                         + (log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""))
         different = []
         for source in sources:
-            with (
-                Image.open(scratch / f"{source.stem}.png") as drawing,
-                Image.open(scratch / f"{source.stem}.material.png") as mask,
-            ):
-                result = finish(drawing, mask, source)
+            if source.suffix == ".svg":
+                with (
+                    Image.open(scratch / f"{source.stem}.png") as drawing,
+                    Image.open(scratch / f"{source.stem}.material.png") as mask,
+                ):
+                    result = finish(drawing, mask, source)
+            else:
+                with Image.open(source) as painting:
+                    if painting.mode != "RGBA" or painting.width != painting.height:
+                        raise ValueError(f"Expected square RGBA painting: {source}")
+                    result = painting.copy()
+                if result.width != SIZE:
+                    master_colors = result.convert("RGB").getcolors(256)
+                    result = result.resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+                    alpha = result.getchannel("A")
+                    result = result.convert("RGB").filter(ImageFilter.UnsharpMask(radius=0.55, percent=65, threshold=3))
+                    if master_colors:
+                        palette = Image.new("P", (1, 1))
+                        palette.putpalette([channel for _, color in sorted(master_colors) for channel in color])
+                        result = result.quantize(palette=palette, dither=Image.Dither.NONE).convert("RGB")
+                    result.putalpha(alpha)
             path = args.output / source.relative_to(SOURCE).with_suffix(".png")
             if args.check:
                 if not path.is_file():

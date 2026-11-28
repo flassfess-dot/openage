@@ -11,6 +11,6 @@
     "res://assets/generated/ (original wall, flag, shadow and terrain sprites)",
     "res://assets/gates/*-leaves.png"
   ],
-  "style": "Cropped isometric raster building portrait, nearest texture sampling, original in-game palette.",
+  "style": "Cropped isometric view of the gate leaves and the owner's pier, against toned-down sand. Original geometry, textures and player colours are sampled at 100 by 100 and reduced to 50 by 50 with Lanczos.",
   "regenerate": "Godot --path prototype --script res://tools/bake_gate_icons.gd, then Godot --headless --path prototype --import"
 }

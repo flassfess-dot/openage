@@ -344,6 +344,10 @@ func _commit_result(result: Dictionary) -> void:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(stage))
 
 func _run_process() -> void:
+	# Open the checkpoint seed on the private worker before the first save is
+	# due. If startup is unavailable, run_job still handles retry and fallback.
+	if _checkpoint_delta != null and not _cancelled():
+		_process_channel.start_worker()
 	while true:
 		_wake.wait()
 		if _cancelled(): break
@@ -559,7 +563,6 @@ func _run_checkpoint_writer() -> void:
 	var initialized := Time.get_ticks_usec()
 	var base: Dictionary = _seed["checkpoint"]
 	var history: Dictionary = _seed["replay"]
-	var resources := CheckpointDelta.index_resources(base)
 	_seed = {}
 	var initialization_us := Time.get_ticks_usec() - initialized
 	while true:
@@ -577,7 +580,7 @@ func _run_checkpoint_writer() -> void:
 		history["state_hashes"].append_array(input.get("new_hashes", []))
 		var result := {"tick":tick, "error":int(ERR_INVALID_DATA), "detail":"autosave_checkpoint_materialization"}
 		if input.get("checkpoint_patch") is Dictionary:
-			var checkpoint := CheckpointDelta.materialize(base, resources, input["checkpoint_patch"])
+			var checkpoint := CheckpointDelta.materialize(base, input["checkpoint_patch"])
 			input.erase("checkpoint_patch")
 			if not checkpoint.is_empty() and int(checkpoint["controller"]["tick"]) == tick:
 				input["path"] = input.get("_staging_path", _stage)

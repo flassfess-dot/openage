@@ -36,6 +36,9 @@ add_library(ror_pathfinding SHARED
 
 target_include_directories(ror_pathfinding PRIVATE src)
 target_link_libraries(ror_pathfinding PRIVATE godot-cpp)
+if(WIN32)
+    target_link_libraries(ror_pathfinding PRIVATE advapi32)
+endif()
 
 # Math and Variant wrappers live in godot-cpp, outside the actor translation
 # units. Optimize them together in Release while retaining the normal floating

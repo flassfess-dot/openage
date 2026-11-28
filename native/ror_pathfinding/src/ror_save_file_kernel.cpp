@@ -1,7 +1,12 @@
+#if defined(_WIN32) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0601)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0601
+#endif
 #include "ror_save_file_kernel.hpp"
 #include "ror_journal_version_reader.hpp"
 #include <godot_cpp/variant/variant_internal.hpp>
 #include <godot_cpp/variant/packed_int64_array.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/classes/global_constants.hpp>
 #include <godot_cpp/classes/os.hpp>
@@ -11,6 +16,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <aclapi.h>
 #else
 #include <cstdio>
 #include <unistd.h>
@@ -21,6 +27,8 @@ void RoRSaveFileKernel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("capture_resource_changes", "rows", "versions", "base_revision"), &RoRSaveFileKernel::capture_resource_changes);
     ClassDB::bind_method(D_METHOD("background_process_supported"), &RoRSaveFileKernel::background_process_supported);
     ClassDB::bind_method(D_METHOD("start_background_process", "application", "arguments"), &RoRSaveFileKernel::start_background_process);
+    ClassDB::bind_method(D_METHOD("start_game_relay", "server", "relay_port", "local_port", "role", "invitation_directory", "run_directory"), &RoRSaveFileKernel::start_game_relay);
+    ClassDB::bind_method(D_METHOD("read_game_relay_output", "offset"), &RoRSaveFileKernel::read_game_relay_output);
     ClassDB::bind_method(D_METHOD("background_process_running"), &RoRSaveFileKernel::background_process_running);
     ClassDB::bind_method(D_METHOD("stop_background_process"), &RoRSaveFileKernel::stop_background_process);
     ClassDB::bind_method(D_METHOD("replace_atomic", "source", "destination"), &RoRSaveFileKernel::replace_atomic);
@@ -84,3 +92,4 @@ int64_t RoRSaveFileKernel::replace_atomic(const String &source, const String &de
 }
 }
 #include "autosave_process.inc"
+#include "game_relay_process.inc"

@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 	assert_equal(launcher.current_screen, "main", "launcher starts at the original-style main menu")
 	assert_true(not launcher.screen_buttons["single_player"].disabled, "single-player workflow is enabled")
-	assert_true(launcher.screen_buttons["multiplayer"].disabled, "unfinished multiplayer workflow is visibly disabled")
+	assert_true(not launcher.screen_buttons["multiplayer"].disabled, "LAN multiplayer workflow is enabled")
 	assert_true(launcher.screen_buttons["scenario_editor"].disabled, "unfinished scenario editor is visibly disabled")
 	assert_true(launcher.screen_buttons["help"].disabled, "unfinished help workflow is visibly disabled")
 

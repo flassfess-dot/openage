@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param()
 
 $ErrorActionPreference = "Stop"
@@ -65,6 +65,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $taskProject "assets\app") 
 Copy-Item -LiteralPath (Join-Path $taskRepository "prototype\assets\app\icon.ico") -Destination (Join-Path $taskProject "assets\app\icon.ico")
 Set-Content -LiteralPath (Join-Path $taskProject "README.md") -Value "fixture readme"
 Set-Content -LiteralPath (Join-Path $taskFixture "legal\MIT\godot-cpp.md") -Value "fixture license"
+$taskCampaignLauncher = "Боевой путь.cmd"
+Set-Content -LiteralPath (Join-Path $taskFixture $taskCampaignLauncher) -Value "@exit /b 0" -Encoding Ascii
 $taskNative = Join-Path $taskFixture "native.dll"
 Set-Content -LiteralPath $taskNative -Value "native"
 Copy-RoRReleaseRuntime -RepositoryRoot $taskFixture -ProjectRoot $taskProject -DistributionRoot $taskDistribution -NativeLibrary $taskNative
@@ -72,6 +74,7 @@ $taskPackagedNative = Join-Path $taskDistribution "bin\ror_pathfinding.windows.t
 Assert-True ((Get-ArtifactSha256 $taskNative) -eq (Get-ArtifactSha256 $taskPackagedNative)) "Packaged DLL matches the build output"
 Assert-True (Test-Path -LiteralPath (Join-Path $taskDistribution "legal\MIT\godot-cpp.md")) "Runtime license is retained"
 Assert-True (Test-Path -LiteralPath (Join-Path $taskDistribution "Rise of Rome.ico")) "Application icon is retained"
+Assert-True ((Get-ArtifactSha256 (Join-Path $taskFixture $taskCampaignLauncher)) -eq (Get-ArtifactSha256 (Join-Path $taskDistribution $taskCampaignLauncher))) "Expedition launcher matches its source"
 $taskApplication = Join-Path $taskDistribution "game.exe"
 $taskPackage = Join-Path $taskDistribution "game.pck"
 Copy-Item -LiteralPath $taskTemplate -Destination $taskApplication

@@ -939,7 +939,7 @@ func _retain_environment_record(id: int, record: Dictionary) -> void:
 		environment_record_archive_bytes -= int(environment_record_archive[oldest]["archive_bytes"])
 		environment_record_archive.erase(oldest)
 
-func prewarm_environment_records_async(items: Array, world_to_screen: Callable, frame_info_provider: Callable, sprite_scale: float, tree: SceneTree, progress: Callable) -> void:
+func prewarm_environment_records_async(items: Array, world_to_screen: Callable, frame_info_provider: Callable, sprite_scale: float, next_slice: Signal, progress: Callable) -> void:
 	if not environment_record_archive_enabled: return
 	clear_environment_record_archive()
 	var generation := environment_record_generation
@@ -966,7 +966,7 @@ func prewarm_environment_records_async(items: Array, world_to_screen: Callable, 
 			pending.clear()
 			environment_record_prewarm_us += Time.get_ticks_usec() - work_started
 			if progress.is_valid(): progress.call(float(index + 1) / float(maxi(1, items.size())))
-			await tree.process_frame
+			await next_slice
 			slice_started = Time.get_ticks_usec()
 			work_started = slice_started
 	if generation != environment_record_generation or not world_to_screen.is_valid(): return

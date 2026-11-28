@@ -3,6 +3,7 @@ extends RefCounted
 
 const ReplaySystem := preload("res://scripts/replay_system.gd")
 const GameSaveArchive := preload("res://scripts/game_save_archive.gd")
+const HashJob := preload("res://scripts/network_state_hash_job.gd")
 
 const PROTOCOL_VERSION := 1
 const MAX_PLAYERS := 8
@@ -27,9 +28,12 @@ var local_hashes: Dictionary = {}
 var remote_hashes: Dictionary = {}
 var chat_messages: Array[Dictionary] = []
 var codec := ReplaySystem.new()
+var async_hashes := false
+var last_hash_metrics: Dictionary = {}
+var _hash_job: RefCounted = null
 
 
-func configure(requested_controller, definition: Dictionary, seed: int, participant_teams: Array[int], requested_local_team: int, requested_hash_interval: int = 40) -> String:
+func configure(requested_controller, definition: Dictionary, seed: int, participant_teams: Array[int], requested_local_team: int, requested_hash_interval: int = 40, requested_async_hashes: bool = false) -> String:
 	if requested_controller == null or requested_controller.simulation_world == null:
 		return "controller_missing"
 	var sorted_teams := participant_teams.duplicate()
@@ -40,6 +44,9 @@ func configure(requested_controller, definition: Dictionary, seed: int, particip
 		return "local_team_invalid"
 	if seed <= 0:
 		return "seed_invalid"
+	shutdown_hashing()
+	async_hashes = requested_async_hashes
+	last_hash_metrics.clear()
 	controller = requested_controller
 	local_team = requested_local_team
 	teams = sorted_teams
@@ -109,6 +116,10 @@ func can_advance() -> bool:
 	if phase != "running":
 		return false
 	var next_tick := int(controller.tick_index) + 1
+	# Keep at most one detached world. If hashing cannot keep up, wait before
+	# the next checkpoint instead of skipping verification or growing a queue.
+	if _hash_job != null and next_tick % hash_interval == 0:
+		return false
 	var tick_frames: Dictionary = frames.get(next_tick, {})
 	return teams.all(func(team): return tick_frames.has(int(team)))
 
@@ -140,13 +151,67 @@ func advance_one() -> Dictionary:
 		return {"advanced": false, "reason": last_error}
 	var result := {"advanced": true, "tick": tick, "hash_packet": {}, "local_sequence_ids": local_sequence_ids}
 	if tick % hash_interval == 0:
-		var digest: String = codec.world_state_hash(controller.simulation_world, tick, controller)
-		local_hashes[tick] = digest
-		_prune_hash_history(tick)
-		if local_team > 0:
-			result["hash_packet"] = {"kind": "hash", "protocol_version": PROTOCOL_VERSION, "sender_team": local_team, "tick": tick, "sha256": digest}
-		_check_hashes_at(tick)
+		if async_hashes:
+			var capture_started := Time.get_ticks_usec()
+			_hash_job = HashJob.new()
+			_hash_job.tick = tick
+			_hash_job.snapshot = codec.world_snapshot(controller.simulation_world, tick, controller)
+			_hash_job.capture_usec = Time.get_ticks_usec() - capture_started
+			_hash_job.task_id = WorkerThreadPool.add_task(_hash_job.run, false, "RoR network state hash")
+			if _hash_job.task_id < 0:
+				_hash_job.run()
+				result["hash_packet"] = _collect_hash_job()
+		else:
+			result["hash_packet"] = _record_hash(tick, codec.world_state_hash(controller.simulation_world, tick, controller))
 	return result
+
+
+func poll_hash_packet() -> Dictionary:
+	if phase != "running" or _hash_job == null:
+		return {}
+	if not WorkerThreadPool.is_task_completed(_hash_job.task_id):
+		return {}
+	return _collect_hash_job()
+
+
+func _collect_hash_job() -> Dictionary:
+	var job: RefCounted = _hash_job
+	var collect_started := Time.get_ticks_usec()
+	if job.task_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(job.task_id)
+	_hash_job = null
+	last_hash_metrics = {"tick": job.tick, "capture_usec": job.capture_usec, "worker_usec": job.worker_usec, "collect_usec": Time.get_ticks_usec() - collect_started}
+	if String(job.digest).length() != 64:
+		_abort("state_hash_failed")
+		return {}
+	return _record_hash(int(job.tick), String(job.digest))
+
+
+func _record_hash(tick: int, digest: String) -> Dictionary:
+	local_hashes[tick] = digest
+	_prune_hash_history(tick)
+	_check_hashes_at(tick)
+	if local_team <= 0 or phase == "aborted":
+		return {}
+	return {"kind": "hash", "protocol_version": PROTOCOL_VERSION, "sender_team": local_team, "tick": tick, "sha256": digest}
+
+
+func shutdown_hashing() -> void:
+	# Match replacement and shutdown join before releasing the callable owner.
+	# A result from the old world is discarded, never published into a new match.
+	if _hash_job == null: return
+	if _hash_job.task_id >= 0:
+		WorkerThreadPool.wait_for_task_completion(_hash_job.task_id)
+	_hash_job = null
+
+
+func _notification(what: int) -> void:
+	# At PREDELETE the owner's reference count is already zero; do not dispatch
+	# another instance method on it. The retained worker still needs its barrier.
+	if what == NOTIFICATION_PREDELETE and _hash_job != null:
+		if _hash_job.task_id >= 0:
+			WorkerThreadPool.wait_for_task_completion(_hash_job.task_id)
+		_hash_job = null
 
 
 func chat_packet(message: String, channel: String = "allies") -> Dictionary:
@@ -194,7 +259,9 @@ func _receive_hello(packet: Dictionary) -> String:
 
 
 func _receive_frame(packet: Dictionary) -> String:
-	if phase != "running":
+	# A faster peer can finish its hello exchange before this peer receives
+	# everyone's hello. Retain its first frame; can_advance still gates on running.
+	if phase not in ["handshake", "running"]:
 		return "session_not_running"
 	var sender := int(packet.get("sender_team", -1))
 	var tick := int(packet.get("tick", -1))

@@ -21,6 +21,55 @@ It preserves the full match, player controls, AI state, fog memory and TimeLine.
 Large checkpoint capture/compression runs on an isolated worker simulation;
 the foreground transfers only new commands and small player/AI state.
 
+LAN multiplayer is available from **СЕТЕВАЯ ИГРА** in the main menu. Use the same
+game build on all computers. The host chooses **СОЗДАТЬ МАТЧ**, configures the
+map and 2–8 human slots, then chooses **СОЗДАТЬ КОМНАТУ**. The waiting room shows
+the host's local IPv4 addresses and TCP port (39741 by default). Other players
+enter that IP and port, choose **ПОДКЛЮЧИТЬСЯ**, then **ГОТОВ**. The host starts
+after every slot is occupied and ready. Settings transfer automatically; no
+invitation code is needed. Everyone loads and checks the same initial world
+before the match starts. Allow the game to receive TCP connections on the
+chosen port in your local network's firewall configuration.
+
+For Internet play, the v5 game opens its own connection through our public relay.
+Every player uses the same complete ZIP. Open the EXE, then choose **СЕТЕВАЯ ИГРА →
+ПОДКЛЮЧИТЬСЯ → ГОТОВ**. The default mode is **Наш интернет-сервер**; no address,
+port or separate Join.cmd is needed. Any player can choose **СОЗДАТЬ МАТЧ** and
+create the shared room. Both scoped game invitations are included; share the
+archive with intended players. The game
+owns a hidden Windows OpenSSH process and closes it on cancellation, match exit
+and game exit. Its portable OpenSSH client, dependency and licenses are bundled
+under `online/openssh`; no Windows OpenSSH installation or elevation is required.
+The shared VPS currently supports one room at a time. Hosting can change between
+matches; an ongoing match cannot migrate to a new host.
+Choose **LAN / Hamachi** in the network menu to enter a custom endpoint.
+The real Release passed the complete menu/game scenario through the
+public server with AmneziaVPN running; two physical PCs and long matches remain
+unverified. Four command ticks are kept in flight to tolerate network latency.
+The server forwards traffic while simulation remains on the players' computers.
+Checkpoint encoding and hashing run on a worker over a detached snapshot, with
+one outstanding job at most. This preserves the existing checksum format while
+removing the measured periodic encoding stall. The v2 Release sustained about
+20 simulation ticks/s on the tested route; see the
+[latency measurements](docs/network-latency.md) for response times and limits.
+
+Hamachi is another possible virtual LAN: enter the host's Hamachi IPv4 address.
+Its coexistence with the current VPN is unverified. A Steam shortcut does not
+add Steam networking; Steamworks is not integrated.
+See [Russian network-play instructions](docs/network-play.md).
+
+Network play currently supports human players only. Saving, loading, pausing,
+mid-match joining and reconnecting are unavailable. A disconnection or a stalled
+command stream stops the match with an explanation; F10 → **Главное меню**
+returns to the launcher. Room cancellation releases the port and player slot.
+
+`tools/verify-lan-menu.ps1 -Headless` checks the menu-to-match-to-menu flow in
+two independent local processes, including both players' movement, chat and
+matching world hashes. Pass `-Application <release-exe>` to check a packaged
+build, omit `-Headless` to capture the rendered room and match, or pass
+`-Address <local-IPv4>` to use that interface instead of loopback. This local
+check does not replace a two-computer firewall/connectivity check.
+
 Controls:
 
 - left mouse: select units or drag a selection rectangle
@@ -49,8 +98,10 @@ Controls:
 - `Esc`: cancel targeting or return from construction, then open the match menu; inside it, go back or resume
 
 **Боевой путь** is an optional two-chapter expedition under Single Player →
-Campaigns. From a prepared checkout, `Боевой путь.cmd` launches chapter I
-directly. New random skirmishes enable combat experience and commanders by
+Campaigns. Double-click `Боевой путь.cmd` in the release folder to launch
+chapter I with the field medic already in your army. Click the helmet at the
+upper left of the minimap to inspect heroes and manage their equipment.
+New random skirmishes enable combat experience and commanders by
 default. Clear **Боевой опыт и командиры** in the match settings to play with
 classic rules. See [rules and controls](docs/expedition.md).
 

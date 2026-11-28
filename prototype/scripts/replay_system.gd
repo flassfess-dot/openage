@@ -326,6 +326,12 @@ func world_state_hash(world, tick: int, controller = null, checkpoint_groups: Va
 			var saved: Dictionary = saved_by_id.get(int(record["group_id"]), {})
 			for field in ["march_anchor", "march_speed", "order_kind", "deployed_columns"]:
 				if not saved.has(field): record.erase(field)
+	return snapshot_state_hash(snapshot)
+
+
+# The caller owns this detached canonical snapshot. This keeps the existing
+# replay/save/network checksum format while allowing an isolated worker to hash it.
+func snapshot_state_hash(snapshot: Dictionary) -> String:
 	var canonical := JSON.stringify(encode_variant(snapshot))
 	var hashing := HashingContext.new()
 	hashing.start(HashingContext.HASH_SHA256)

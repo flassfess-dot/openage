@@ -49,21 +49,26 @@ func prepare(seed: Dictionary, stage: String, recorded_count: int) -> bool:
 func needs_reseed() -> bool:
 	return launched and not kernel.background_process_running()
 
+func start_worker() -> Dictionary:
+	for suffix in [".job",".job.tmp",".result",".result.tmp"]: _remove(suffix)
+	if launched and "--profile-save-memory" in OS.get_cmdline_user_args() and FileAccess.file_exists(base+".worker.log"):
+		var previous_log := base+".worker-%d.log" % (1+(launch_count-1)%2)
+		if FileAccess.file_exists(previous_log): DirAccess.remove_absolute(previous_log)
+		DirAccess.rename_absolute(base+".worker.log", previous_log)
+	var started: Dictionary = kernel.start_background_process(OS.get_executable_path(), arguments)
+	if int(started.get("error", ERR_UNAVAILABLE)) != OK:
+		var failed := _failed("autosave_process_start:%s" % started)
+		failed["unavailable"] = true
+		return failed
+	launched = true
+	launch_count += 1
+	return {}
+
 func run_job(input: Dictionary, cancel: Callable, progress: Callable = Callable()) -> Dictionary:
 	if not kernel.background_process_running():
 		if int(input.get("sent_from",-1)) != seed_count or int(input.get("hashes_from",seed_hash_count)) != seed_hash_count: return _failed("autosave_process_restart_required")
-		for suffix in [".job",".job.tmp",".result",".result.tmp"]: _remove(suffix)
-		if launched and "--profile-save-memory" in OS.get_cmdline_user_args() and FileAccess.file_exists(base+".worker.log"):
-			var previous_log := base+".worker-%d.log" % (1+(launch_count-1)%2)
-			if FileAccess.file_exists(previous_log): DirAccess.remove_absolute(previous_log)
-			DirAccess.rename_absolute(base+".worker.log", previous_log)
-		var started: Dictionary = kernel.start_background_process(OS.get_executable_path(),arguments)
-		if int(started.get("error",ERR_UNAVAILABLE)) != OK:
-			var failed := _failed("autosave_process_start:%s" % started)
-			failed["unavailable"]=true
-			return failed
-		launched=true
-		launch_count += 1
+		var error := start_worker()
+		if not error.is_empty(): return error
 	var payload := input.duplicate(false)
 	payload["ipc_nonce"] = nonce
 	request_id += 1

@@ -7,6 +7,7 @@ const BOTTOM_HEIGHT := 126.0
 const REFERENCE_WIDTHS := [640, 800, 1024]
 const WIDE_RIGHT_WIDTH := 232.0
 const WIDE_RIGHT_SOURCE_X := 792.0
+const MINIMAP_BUTTON_SIZE := 32.0
 const COMMAND_CELL_SIZE := 50.0
 const COMMAND_GAP := 4.0
 # Two rows fit all 18 catalogued buildings plus Back at desktop widths.
@@ -40,6 +41,14 @@ static func for_viewport(viewport_size: Vector2) -> Dictionary:
 		command = Rect2(4, panel_top + 130, command_width, 118)
 		production = Rect2(136, panel_top + 4, minf(PRODUCTION_MAX_WIDTH, width - 140), 118)
 	var minimap := Rect2(map_plane.position + Vector2(4, 7) * minimap_scale, Vector2(219, 109) * minimap_scale)
+	var notice_height := 50.0 if narrow else 28.0
+	var notice := Rect2(0, panel_top - notice_height, width, notice_height)
+	var save_width := minf(290, width * 0.38)
+	var save_notice := Rect2(width - save_width - 4, panel_top - 25, save_width, 24)
+	var command_notice := Rect2(4, notice.position.y + 1, save_notice.position.x - 8, 24)
+	if narrow:
+		save_notice = Rect2(4, panel_top - 25, width - 8, 24)
+		command_notice.size.x = width - 8
 	return {
 		"viewport": viewport_size,
 		"source_width": 1024,
@@ -48,13 +57,31 @@ static func for_viewport(viewport_size: Vector2) -> Dictionary:
 		"top": Rect2(0, 0, width, top_height),
 		"world": Rect2(0, top_height, width, maxf(1, panel_top - top_height)),
 		"bottom": bottom,
+		"notice_strip": notice,
+		"save_notice": save_notice,
+		"command_notice": command_notice,
 		"command": command,
 		"selection": selection,
 		"production": production,
 		"minimap": minimap,
 		"minimap_plane": map_plane,
+		"minimap_buttons": minimap_buttons(map_plane),
 		"minimap_scale": minimap_scale,
 		"wide_split": {"left_width": 136.0, "right_width": WIDE_RIGHT_WIDTH, "right_source_x": WIDE_RIGHT_SOURCE_X},
+	}
+
+
+static func minimap_buttons(plane: Rect2) -> Dictionary:
+	# The three stone corners of the 232 × 126 map surround have room outside the diamond.
+	var scale := plane.size.x / WIDE_RIGHT_WIDTH
+	var edge := Vector2.ONE * floorf(MINIMAP_BUTTON_SIZE * scale)
+	var inset := (Vector2(10, 8) * scale).round()
+	var near := (plane.position + inset).round()
+	var far := (plane.end - inset - edge).round()
+	return {
+		"heroes": Rect2(near, edge),
+		"idle": Rect2(Vector2(near.x, far.y), edge),
+		"scores": Rect2(far, edge),
 	}
 
 

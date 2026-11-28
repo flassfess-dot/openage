@@ -1,0 +1,38 @@
+{
+  "artwork": "Individual transparent RGBA masters generated with built-in ImageGen. prompts.json supplies the common prompt and seven original briefs. refinement.json supplies the selected second pass for attack_ground and stand_ground. The first master for each of those two is in first/.",
+  "style_reference": "Original command frames 0, 1, 2, 3, 4, 5, 12 and 13 from SLP 50721 in Rise of Rome. The second reference for each first pass was its current project icon. The second reference on the refinement pass was its first 50-pixel pilot sprite.",
+  "palette": "256-colour JASC palette 50500 from data/Interfac.drs of the installed Rise of Rome.",
+  "sprite_processing": {
+    "canvas": [50, 50],
+    "trim_bounds_min_alpha": 48,
+    "fit": "Preserve aspect ratio inside bounding box using Lanczos3. Centre on the canvas, keeping all imagery upright.",
+    "bounding_boxes": {
+      "attack_move": [48, 47],
+      "attack_ground": [48, 46],
+      "ungarrison": [48, 46],
+      "aggressive": [47, 47],
+      "defensive": [43, 47],
+      "stand_ground": [46, 47],
+      "passive": [48, 44]
+    },
+    "sharpen": {"sigma": 0.55, "m1": 0.65, "m2": 1.2},
+    "colour_mapping": "Nearest original palette colour by red-mean weighted squared RGB distance, no dithering.",
+    "alpha": "Below 20 becomes 0; above 238 becomes 255. Preserve other edge alpha values."
+  },
+  "button_render": {
+    "engine": "Godot 4.7.2, Vulkan Mobile",
+    "control": "prototype/scripts/hud_controls.gd and hud_command_button.gd",
+    "button_px": 50,
+    "max_icon_px": 46,
+    "custom_icon_filter": "linear",
+    "state": "normal/enabled",
+    "backplates": {"roman": "hud_control_53304_00.png", "egyptian": "hud_control_50713_00.png"},
+    "hotkeys": ["Q", "G", "U", "V"],
+    "authenticity_check": "All seven current buttons matched their archived match screenshots in RGB on both backgrounds."
+  },
+  "original_game_comparison": {
+    "source": "prototype/qa/source-worker-menu/original-actions-1680x1050.png",
+    "crop_size": [54, 54],
+    "positions": {"build":[136,932], "repair":[190,932], "delete":[406,990]}
+  }
+}

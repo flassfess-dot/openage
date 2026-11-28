@@ -4,10 +4,14 @@ const MATCH_PATH := "res://tests/fixtures/e3_save_state_matrix_match.json"
 var failures: Array[String] = []
 
 func create_game() -> Node:
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(1280, 720)
+	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(viewport)
 	var scene: PackedScene = load("res://main.tscn")
 	var game = scene.instantiate()
 	game.match_path = MATCH_PATH
-	root.add_child(game)
+	viewport.add_child(game)
 	if not await Ready.wait_for_ready(self, game):
 		failures.append("fixture navigation loading did not finish")
 	game.set_process(false)
@@ -51,6 +55,7 @@ func _initialize() -> void:
 		check(producer["production_queue"].any(func(order): return int(order.get("technology_id", -1)) == technology), "research enters the producer queue")
 		check(game.command_marker_presentation.snapshot().is_empty(), "accepted research does not show red arrows")
 		check(game.resource_feedback_time == 0.0, "research does not flash a target selection")
+		await verify_notices(game)
 		# Guard the presentation boundary too, even if another UI caller supplies a marker.
 		game.command_marker_presentation.reset()
 		game.cancel_production_from_hud(int(producer["id"]), 0)
@@ -61,6 +66,41 @@ func _initialize() -> void:
 		check(game.command_marker_presentation.snapshot().is_empty(), "quiet queue commands suppress accidental positional markers")
 	game.free()
 	finish("Live gameplay production feedback")
+
+func verify_notices(game) -> void:
+	var viewport: SubViewport = game.get_viewport()
+	var indicator = game.save_progress_indicator
+	var hud = game.hud_controls
+	game.refresh_hud_model()
+	game.game_message = "Исследование добавлено в очередь"
+	game.message_time = 3.0
+	hud.score_button.button_pressed = true
+	for width in [1280, 800, 640, 360]:
+		viewport.size = Vector2i(width, 720)
+		game.center_initial_view(false)
+		indicator.set_save_progress({"kind":"auto", "stage":"writing", "completed":42, "total":100})
+		await process_frame
+		var layout: Dictionary = hud.current_layout
+		var save_rect: Rect2 = indicator.get_global_rect()
+		var queue_icon: Button = hud.status_panel.global_buttons[0]
+		check(queue_icon.is_visible_in_tree(), "global research icon is visible")
+		check(layout["notice_strip"].encloses(save_rect), "save fits status strip at %d" % width)
+		check(not layout["command_notice"].intersects(save_rect), "messages and save are separate at %d" % width)
+		for control in [queue_icon, hud.score_panel]:
+			check(not control.get_global_rect().intersects(save_rect), "save leaves visible HUD controls clear at %d" % width)
+		if width == 1280 and "--capture-notices" in OS.get_cmdline_user_args():
+			game.queue_redraw()
+			await RenderingServer.frame_post_draw
+			var dir := ProjectSettings.globalize_path("res://qa/hud-notices")
+			DirAccess.make_dir_recursive_absolute(dir)
+			check(viewport.get_texture().get_image().save_png(dir.path_join("research-and-autosave.png")) == OK, "capture simultaneous notices")
+	game.hud_modal_overlay.show_menu()
+	await process_frame
+	check(indicator.get_parent() == game.hud_modal_overlay.save_progress_host and indicator._details.visible, "menu shows detailed progress")
+	game.hud_modal_overlay.close()
+	await process_frame
+	check(indicator.get_parent() == game and indicator._compact.visible, "return to match restores compact status")
+	indicator.set_save_progress({})
 
 func finish(label: String) -> void:
 	if failures.is_empty():

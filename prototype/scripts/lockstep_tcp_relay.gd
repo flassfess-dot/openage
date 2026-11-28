@@ -12,6 +12,9 @@ var upstream_buffer := PackedByteArray()
 var peers: Array[Dictionary] = []
 var allowed_teams: Array[int] = []
 var host_team: int = 1
+var lobby_registration := false
+var accepting_lobby_players := false
+var pending_events: Array[Dictionary] = []
 
 
 func start_server(port: int, participants: Array[int], local_host_team: int = 1, bind_address: String = "127.0.0.1") -> String:
@@ -68,6 +71,8 @@ func send_packet(packet: Dictionary) -> String:
 		if peers.is_empty():
 			return "relay_no_peers"
 		for peer in peers:
+			if lobby_registration and int(peer.get("team", -1)) < 1:
+				continue
 			var stream: StreamPeerTCP = peer["stream"]
 			if stream.get_status() == StreamPeerTCP.STATUS_CONNECTED and stream.put_data(bytes) != OK:
 				return "relay_send_failed"
@@ -75,16 +80,38 @@ func send_packet(packet: Dictionary) -> String:
 	return "relay_not_connected"
 
 
+func send_to_team(team: int, packet: Dictionary) -> String:
+	var bytes := _wire_bytes(packet)
+	if bytes.is_empty():
+		return "relay_packet_too_large"
+	for peer in peers:
+		if int(peer.get("team", -1)) == team:
+			return "" if peer["stream"].put_data(bytes) == OK else "relay_send_failed"
+	return "relay_no_peers"
+
+
+func disconnect_team(team: int) -> void:
+	for peer in peers:
+		if int(peer.get("team", -1)) == team:
+			peer["stream"].disconnect_from_host()
+
+
 func poll_events() -> Array[Dictionary]:
-	var events: Array[Dictionary] = []
+	var events: Array[Dictionary] = pending_events
+	pending_events = []
 	if mode == "server":
 		while server.is_connection_available():
-			peers.append({"stream": server.take_connection(), "buffer": PackedByteArray(), "team": -1})
+			var incoming := server.take_connection()
+			incoming.set_no_delay(true)
+			if peers.size() >= 16:
+				incoming.disconnect_from_host()
+				continue
+			peers.append({"stream": incoming, "buffer": PackedByteArray(), "team": -1, "accepted_at": Time.get_ticks_msec()})
 		for index in range(peers.size() - 1, -1, -1):
 			var peer: Dictionary = peers[index]
 			var stream: StreamPeerTCP = peer["stream"]
 			stream.poll()
-			if stream.get_status() != StreamPeerTCP.STATUS_CONNECTED:
+			if stream.get_status() != StreamPeerTCP.STATUS_CONNECTED or (int(peer["team"]) < 0 and Time.get_ticks_msec() - int(peer["accepted_at"]) > 10000):
 				_discard_peer(index, events)
 				continue
 			var packets := _read_packets(stream, peer, events)
@@ -92,11 +119,28 @@ func poll_events() -> Array[Dictionary]:
 				_discard_peer(index, events)
 				continue
 			for packet in packets:
+				if lobby_registration and int(peer["team"]) < 0 and String(packet.get("kind", "")) == "lobby_join":
+					var free_team := -1
+					if accepting_lobby_players:
+						for team in allowed_teams:
+							if team != host_team and team not in connected_teams():
+								free_team = team
+								break
+					if free_team < 0:
+						stream.put_data(_wire_bytes({"kind": "lobby_refused", "reason": "room_full" if accepting_lobby_players else "match_started"}))
+						peer["invalid"] = true
+						break
+					peer["team"] = free_team
+					packet["sender_team"] = free_team
 				if not _accept_client_packet(peer, packet):
 					events.append({"kind": "transport_error", "reason": "relay_sender_invalid"})
 					peer["invalid"] = true
 					break
 				events.append({"kind": "packet", "packet": packet})
+				# Room messages are interpreted by the host, never relayed as if
+				# a client could announce settings, a slot assignment or a start.
+				if String(packet.get("kind", "")).begins_with("lobby_"):
+					continue
 				var bytes := _wire_bytes(packet)
 				for other_peer in peers:
 					if other_peer == peer:
@@ -109,6 +153,7 @@ func poll_events() -> Array[Dictionary]:
 	elif mode == "client" and upstream != null:
 		upstream.poll()
 		if upstream.get_status() == StreamPeerTCP.STATUS_CONNECTED:
+			upstream.set_no_delay(true)
 			var holder := {"buffer": upstream_buffer}
 			for packet in _read_packets(upstream, holder, events):
 				events.append({"kind": "packet", "packet": packet})
@@ -132,6 +177,7 @@ func close() -> void:
 		var stream: StreamPeerTCP = peer["stream"]
 		stream.disconnect_from_host()
 	peers.clear()
+	pending_events.clear()
 	upstream_buffer.clear()
 	mode = "closed"
 

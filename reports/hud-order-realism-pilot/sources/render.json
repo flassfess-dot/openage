@@ -1,0 +1,28 @@
+{
+  "generator": "Built-in ImageGen",
+  "direction": "Naturalistic studies of ordinary people, objects and actions in light. Independent illustrations were painted at high resolution and then reduced for the HUD.",
+  "sourceOfFinalBriefs": {
+    "attack_move": "prompts.json",
+    "attack_ground": "composition-study.json",
+    "ungarrison": "prompts.json",
+    "aggressive": "aggressive-final.json",
+    "defensive": "prompts.json",
+    "stand_ground": "prompts.json",
+    "passive": "composition-study.json"
+  },
+  "masters": "The seven PNGs alongside this file are the selected masters. studies/ contains the two earlier compositions retained for reference.",
+  "raster": {
+    "bounds": "Crop to the bounding box at alpha >= 40, preserve aspect ratio within 49 by 49 pixels, centre on 50 by 50.",
+    "downsample": "Lanczos3 without sharpening",
+    "palette": "Index to the original Rise of Rome JASC palette 50500 by red-mean weighted squared RGB distance. Apply a small 4-by-4 ordered luminance offset from -3.75 to +3.75 before colour matching. Keep edge alpha between 12 and 246, round values outside these limits.",
+    "artwork": "No original game pixels were composited into the new illustrated sprites."
+  },
+  "engine": {
+    "renderer": "Godot 4.7.2 Vulkan Mobile",
+    "controls": ["hud_controls.gd", "hud_command_button.gd"],
+    "cellPixels": 50,
+    "maxIconPixels": 46,
+    "skins": ["roman", "egyptian"],
+    "state": "Normal enabled; live Q, G, U and V labels."
+  }
+}

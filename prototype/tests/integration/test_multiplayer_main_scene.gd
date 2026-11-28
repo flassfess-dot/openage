@@ -3,7 +3,6 @@ extends SceneTree
 const Commands := preload("res://scripts/commands.gd")
 const GameScene := preload("res://main.tscn")
 const MultiplayerLobby := preload("res://scripts/multiplayer_lobby.gd")
-const ReplaySystem := preload("res://scripts/replay_system.gd")
 
 var failures: Array[String] = []
 
@@ -69,11 +68,14 @@ func _run() -> void:
 	host._submit_network_chat("/pop 75")
 	for frame in range(900):
 		await process_frame
-		if host.game_controller.tick_index >= 40 and client.game_controller.tick_index >= 40:
+		if host.network_session.local_hashes.has(40) and client.network_session.local_hashes.has(40):
 			break
 	assert_true(host.game_controller.tick_index >= 40 and client.game_controller.tick_index >= 40, "both scenes advance through live network frames")
-	var verifier := ReplaySystem.new()
-	assert_equal(verifier.world_state_hash(host.simulation_world, host.game_controller.tick_index, host.game_controller), verifier.world_state_hash(client.simulation_world, client.game_controller.tick_index, client.game_controller), "rendered host and client scenes keep identical canonical state")
+	# Peers can present different ticks while frames are in flight. Compare the
+	# same completed simulation tick rather than two wall-clock snapshots.
+	var host_hash: String = host.network_session.local_hashes.get(40, "")
+	assert_true(not host_hash.is_empty(), "host recorded the completed tick-40 state")
+	assert_equal(host_hash, client.network_session.local_hashes.get(40, ""), "both scenes keep identical canonical state at tick 40")
 	assert_equal(host.network_session.phase, "running", "host has no desync")
 	assert_equal(client.network_session.phase, "running", "client has no desync")
 	if host_move != null and client_move != null:

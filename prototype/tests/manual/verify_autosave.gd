@@ -115,14 +115,14 @@ func verify_lifecycle(game, path: String) -> void:
 	var entries := Archive.list_saves(path.get_base_dir(), path + ".missing", path)
 	check(entries.size() == 1 and entries[0]["slot_name"] == Archive.AUTOSAVE_NAME, "one autosave is discoverable by the shared load-menu catalog")
 	game.hud_modal_overlay.set_named_saves(entries)
+	game.hud_modal_overlay.show_menu()
+	game.hud_modal_overlay.show_section("load")
 	check(game.hud_modal_overlay.named_load_options.item_count == 1 and game.hud_modal_overlay.named_load_options.get_item_text(0).contains(Archive.AUTOSAVE_NAME), "in-match load menu displays the autosave")
 	if DisplayServer.get_name() != "headless":
-		game.hud_modal_overlay.show_menu()
-		game.hud_modal_overlay.show_section("load")
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(path.get_base_dir().path_join("autosave-load-menu.png"))
-		game.hud_modal_overlay.close()
+	game.hud_modal_overlay.close()
 	var original := FileAccess.get_file_as_bytes(path)
 	var target := await request_due(game)
 	check(target >= second_tick and game.autosave.busy, "next autosave starts before cancellation")

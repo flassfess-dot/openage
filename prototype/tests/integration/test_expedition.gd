@@ -1,9 +1,11 @@
 extends SceneTree
 
 const Service := preload("res://scripts/expedition.gd")
+const HeroIcons := preload("res://scripts/expedition_icons.gd")
 const Commands := preload("res://scripts/commands.gd")
 const Replay := preload("res://scripts/replay_system.gd")
 const Ready := preload("res://tests/support/match_ready.gd")
+const MinimapAperture := preload("res://scripts/minimap_aperture.gd")
 var failed := 0
 
 func check(ok: bool, message: String) -> void:
@@ -22,6 +24,8 @@ func _initialize() -> void:
 	call_deferred("run")
 
 func run() -> void:
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1280, 720)
 	var game = load("res://main.tscn").instantiate()
 	game.match_path = "res://data/matches/expedition_outpost.json"
 	root.add_child(game)
@@ -95,6 +99,36 @@ func run() -> void:
 	var scout_body: Dictionary = game.expedition_actor_items.get(id, {})
 	check(is_equal_approx(float(scout_body.get("frame_info", {}).get("figure_scale", 1.0)), 1.10), "appointment immediately enlarges the scout on the field")
 	await capture("officer")
+	var panel = game.expedition_panel
+	var console = panel.menu
+	check(panel.toggle.visible and not console.visible, "hero controls start in their map-side button")
+	var army: Array = game.player_control_state.selected_ids().duplicate()
+	var original_camera: Vector2 = game.view_offset
+	await click_button(panel.toggle)
+	check(console.is_visible_in_tree() and console.controls.has("hero_scout"), "map-side button opens the docked roster")
+	await click_button(console.controls.hero_medic)
+	check(console.officer.id == priest.id and army == game.player_control_state.selected_ids() and game.view_offset == original_camera, "inspecting the medic preserves the army selection and camera")
+	world.set_entity_field(priest, "hp", priest.max_hp - 8)
+	game.sync_world_state()
+	var dressing: Button = console.controls.ability
+	await click_button(dressing)
+	game.game_controller.tick_index += 1
+	game.game_controller.process_commands()
+	game.sync_world_state()
+	check(priest.hp == priest.max_hp and console.controls.ability == dressing and dressing.disabled, "medic heals through a queued order without selecting him or replacing the cooldown button")
+	await click_button(console.controls.hero_scout)
+	var portrait: AtlasTexture = console.controls.hero_scout.icon as AtlasTexture
+	check(portrait != null and portrait.atlas == HeroIcons.PORTRAITS, "scout portrait uses the expedition player-colour atlas")
+	check(console.controls.ability.icon == HeroIcons.ABILITIES.scout and console.controls.balm.icon == HeroIcons.ITEMS.balm, "scout actions show the map and healing flask")
+	check(console.controls.pickup.icon == HeroIcons.PICKUP, "field loot remains accessible from the console")
+	await capture("hero-menu")
+	await verify_menu_layout(game, panel)
+	await click_button(console.controls.mode)
+	check(console.kit_open and console.controls.has("item_6"), "equipment opens with seven slots")
+	await click_button(console.controls.mode)
+	check(not console.kit_open and console.controls.has("ability"), "the skills tab restores the hero's actions")
+	await click_button(console.controls.locate)
+	check(not console.visible and army == game.player_control_state.selected_ids(), "locate closes the console and preserves the army")
 	# Pick up the satchel through the same screen-space order as a right click.
 	var pile: Dictionary = world.expedition_field.piles[1]
 	world.advance_death(foe, float(foe.death_duration) + 0.1)
@@ -119,20 +153,34 @@ func run() -> void:
 	bag_key.pressed = true
 	bag_key.keycode = KEY_J
 	game._unhandled_input(bag_key)
-	var panel = game.expedition_panel
-	check(panel.inventory.visible and panel.slot_buttons.size() == 7, "inventory hotkey opens equipped and packed slots")
-	panel.slot_buttons[0].pressed.emit()
-	panel.primary.pressed.emit()
+	check(console.visible and console.kit_open and console.controls.has("item_6"), "inventory hotkey opens equipment from the battlefield")
+	check(console.controls.item_0.icon == HeroIcons.ITEMS.point and console.controls.item_3.icon == HeroIcons.ITEMS.balm, "equipment and backpack show the current item textures")
+	await click_button(console.controls.item_0)
+	await click_button(console.controls.apply)
 	game.game_controller.tick_index += 1
 	game.game_controller.process_commands()
 	check(archer.get("service_weapon", "") == "" and Service.Inventory.at(archer, 4).get("item") == "point", "HUD unequips into the first free pack slot")
 	game.sync_world_state()
 	game.refresh_hud_model()
-	panel.slot_buttons[4].pressed.emit()
-	panel.primary.pressed.emit()
+	await click_button(console.controls.item_4)
+	await click_button(console.controls.apply)
 	game.game_controller.tick_index += 1
 	game.game_controller.process_commands()
 	check(archer.get("service_weapon") == "point", "HUD re-equips from selected pack slot")
+	game.sync_world_state()
+	check(console.chosen_slot == 0, "equipment view follows the confirmed swap")
+	await click_button(console.controls.drop)
+	game.game_controller.tick_index += 1
+	game.game_controller.process_commands()
+	game.sync_world_state()
+	check(archer.get("service_weapon", "") == "" and world.expedition_field.piles.size() == 1, "drop puts the equipped item on the field")
+	await click_button(console.controls.mode)
+	await click_button(console.controls.pickup)
+	game.game_controller.tick_index += 1
+	game.game_controller.process_commands()
+	game.sync_world_state()
+	check(archer.get("service_weapon") == "point" and world.expedition_field.piles.is_empty(), "pickup retrieves the item through the console")
+	await click_button(console.controls.mode)
 	var codec := Replay.new()
 	var cmd := Commands.ServiceCommand.new(5, selected, "scout", "Луций")
 	cmd.assign_envelope(1, 1)
@@ -149,7 +197,7 @@ func run() -> void:
 	game.center_view_on_world(archer.pos)
 	game.sync_world_state()
 	game.refresh_hud_model()
-	panel.select_slot(1)
+	console.choose_slot(1)
 	game.queue_redraw()
 	await capture("inventory")
 	var tower: Dictionary = world.get_buildings().filter(func(b): return b.kind == "tower")[0]
@@ -222,13 +270,56 @@ func run() -> void:
 	print("Expedition gameplay, checkpoint and chapter transfer: %d failures" % failed)
 	quit(1 if failed else 0)
 
-func capture(label: String) -> void:
+func verify_menu_layout(game, panel) -> void:
+	var original_size := root.size
+	for viewport_size in [Vector2i(1280, 720), Vector2i(1024, 768), Vector2i(800, 600), Vector2i(640, 480), Vector2i(360, 480)]:
+		root.size = viewport_size
+		await process_frame
+		game.center_initial_view(false)
+		await process_frame
+		var layout: Dictionary = game.hud_controls.current_layout
+		var page: Rect2 = panel.menu.get_global_rect()
+		var dock_button: Rect2 = panel.toggle.get_global_rect()
+		check(layout.minimap_plane.grow(-4).encloses(dock_button), "hero medallion fits within the minimap surround at %s" % viewport_size)
+		check(dock_button == layout.minimap_buttons.heroes and dock_button.size == game.hud_controls.score_button.size, "hero medallion shares the map-button size and layout")
+		check(panel.toggle._has_point(dock_button.size * 0.5) and not panel.toggle._has_point(Vector2.ONE), "hero button uses the round hit area")
+		check(not page.intersects(dock_button), "hero button remains reachable with roster open")
+		for area in [layout.production, layout.command, layout.selection]:
+			check(not dock_button.intersects(area), "hero button leaves commands and production available")
+		for other in [game.hud_controls.idle_worker_button, game.hud_controls.score_button]:
+			check(not dock_button.intersects(other.get_global_rect()), "minimap buttons have independent hit areas")
+		for y in range(floori(dock_button.position.y), ceili(dock_button.end.y)):
+			for x in range(floori(dock_button.position.x), ceili(dock_button.end.x)):
+				if MinimapAperture.contains(Vector2(x, y), layout.minimap):
+					check(false, "hero button covers a map pixel at %s" % viewport_size)
+					break
+		check(layout.bottom.encloses(page) and not layout.minimap_plane.intersects(page), "console fits inside the HUD and leaves the map accessible")
+		for button: Button in panel.menu.controls.values():
+			check(page.grow(-6).encloses(button.get_global_rect()), "controls clear the console frame at %s" % viewport_size)
+		var camera: Vector2 = game.view_offset
+		await click_button(panel.toggle)
+		check(not panel.menu.visible and game.view_offset == camera, "dock button closes roster without moving camera")
+		await click_button(panel.toggle)
+		check(panel.menu.visible and game.view_offset == camera, "dock button reopens roster without moving camera")
+		await click_button(game.hud_controls.score_button)
+		check(panel.toggle.get_global_rect() == dock_button, "opening scores preserves the hero button position")
+		check(game.hud_controls.score_panel.is_visible_in_tree(), "score toggle is reachable with the hero menu open")
+		check(panel.menu.visible and not page.intersects(game.hud_controls.score_panel.get_global_rect()), "scores and the console can both stay open")
+		if viewport_size.x == 640: await capture("hero-menu-640", viewport_size)
+		if game.hud_controls.score_panel.visible:
+			await click_button(game.hud_controls.score_button)
+	root.size = original_size
+	await process_frame
+	game.center_initial_view(false)
+	await process_frame
+
+func capture(label: String, resolution := Vector2i(1280, 720)) -> void:
 	if "--capture-expedition" not in OS.get_cmdline_user_args() or DisplayServer.get_name() == "headless": return
 	var game = current_scene
 	var restore_process: bool = game.is_processing()
 	var paused: bool = game.game_controller.paused
 	game.game_controller.set_paused(true)
-	root.get_node("WindowMode").apply_settings(false, Vector2i(1280,720))
+	root.get_node("WindowMode").apply_settings(false, resolution)
 	game.set_process(true)
 	for i in 6: await process_frame
 	await RenderingServer.frame_post_draw
@@ -238,3 +329,17 @@ func capture(label: String) -> void:
 	game.join_simulation_owner()
 	game.set_process(restore_process)
 	game.game_controller.set_paused(paused)
+
+func click_button(button: Button) -> void:
+	await process_frame
+	var point := button.get_global_rect().get_center()
+	var hover := InputEventMouseMotion.new()
+	hover.position = point
+	root.push_input(hover, true)
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = point
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		root.push_input(event, true)
+	await process_frame

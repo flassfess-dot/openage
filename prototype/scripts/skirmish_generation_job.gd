@@ -2,6 +2,7 @@ class_name RoRSkirmishGenerationJob
 extends RefCounted
 
 const SkirmishSettings := preload("res://scripts/skirmish_settings.gd")
+const Catalog := preload("res://scripts/resource_catalog.gd")
 
 var _thread := Thread.new()
 var _mutex := Mutex.new()
@@ -55,7 +56,17 @@ func shutdown() -> void:
 
 
 func _generate(settings: Dictionary) -> Dictionary:
-	return SkirmishSettings.build_with_progress(settings, _update_progress)
+	var map_progress := func(value: float, stage: String):
+		_update_progress(value * 0.9, stage if value < 1.0 else "Подготовка игровых данных")
+	var result := SkirmishSettings.build_with_progress(settings, map_progress)
+	if result.get("valid", false):
+		var catalog := Catalog.new()
+		catalog.load_generated_data()
+		_update_progress(0.96, "Подготовка игровых данных")
+		catalog.prepare_presentation_metadata()
+		result["catalog"] = catalog
+	_update_progress(1.0, "Подготовка игрового мира")
+	return result
 
 
 func _update_progress(value: float, stage: String) -> void:

@@ -3,6 +3,7 @@ extends PanelContainer
 const LauncherTheme := preload("res://scripts/launcher_theme.gd")
 const Typography := preload("res://scripts/launcher_typography.gd")
 const HudModalOverlay := preload("res://scripts/hud_modal_overlay.gd")
+const InterfaceLayout := preload("res://scripts/interface_layout.gd")
 const STAGES := {
 	"queued": [0, "Ожидание записи"],
 	"capture": [1, "Снимок состояния игры"],
@@ -18,6 +19,10 @@ const STAGES := {
 const KINDS := {"manual":"Сохранение", "quick":"Быстрое сохранение", "auto":"Автосохранение"}
 
 var _label := Label.new()
+var _compact := Label.new()
+var _details := VBoxContainer.new()
+var _compact_style := StyleBoxFlat.new()
+var _menu_style: StyleBoxFlat
 var _amount := Label.new()
 var _bar := ProgressBar.new()
 var _dismiss := Timer.new()
@@ -29,18 +34,27 @@ func _init() -> void:
 	hide()
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var surface := LauncherTheme.panel_style()
+	_menu_style = surface
 	surface.content_margin_left = 11
 	surface.content_margin_right = 11
 	surface.content_margin_top = 5
 	surface.content_margin_bottom = 6
 	add_theme_stylebox_override("panel", surface)
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 3)
-	add_child(column)
+	_details.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_details.add_theme_constant_override("separation", 3)
+	add_child(_details)
+	_compact_style.bg_color = Color("211c18ed")
+	_compact_style.content_margin_left = 8
+	_compact_style.content_margin_right = 8
+	_compact.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compact.add_theme_font_override("font", Typography.body_font())
+	_compact.add_theme_font_size_override("font_size", 14)
+	_compact.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_compact.hide()
+	add_child(_compact)
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_child(line)
+	_details.add_child(line)
 	for label in [_label, _amount]:
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		label.add_theme_font_override("font", Typography.body_font())
@@ -54,7 +68,7 @@ func _init() -> void:
 	_bar.show_percentage = false
 	_bar.add_theme_stylebox_override("background", LauncherTheme.progress_background_style())
 	_bar.add_theme_stylebox_override("fill", LauncherTheme.progress_fill_style())
-	column.add_child(_bar)
+	_details.add_child(_bar)
 	_dismiss.one_shot = true
 	_dismiss.process_mode = Node.PROCESS_MODE_ALWAYS
 	_dismiss.ignore_time_scale = true
@@ -77,11 +91,15 @@ func _place_in_hud() -> void:
 	var parent: Node = _modal.save_progress_host if in_menu else _floating_parent
 	if get_parent() != parent: reparent(parent, false)
 	_modal.save_progress_host.visible = in_menu and visible
-	z_index = 0 if in_menu else 301
+	if _details.visible != in_menu:
+		_details.visible = in_menu
+		_compact.visible = not in_menu
+		add_theme_stylebox_override("panel", _menu_style if in_menu else _compact_style)
 	if not in_menu:
 		set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		position = Vector2(10, 40)
-		size = Vector2(minf(380, maxf(1, get_viewport_rect().size.x - 20)), 0)
+		var area: Rect2 = InterfaceLayout.for_viewport(get_viewport_rect().size)["save_notice"]
+		position = area.position
+		size = area.size
 
 func set_save_progress(state: Dictionary) -> void:
 	if state.is_empty():
@@ -118,6 +136,8 @@ func set_save_progress(state: Dictionary) -> void:
 		_amount.text = "%d%%" % floori(100.0 * _bar.value / total)
 	elif _amount.visible:
 		_amount.text = "Этап %d из 4" % int(step[0])
+	_compact.text = _label.text if finished else title + (" · " + _amount.text if _amount.visible else "…")
+	_compact.add_theme_color_override("font_color", Color("ffc0a8") if failed else LauncherTheme.GOLD_BRIGHT)
 	show()
 	if _modal != null: _place_in_hud()
 

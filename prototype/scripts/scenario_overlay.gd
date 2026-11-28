@@ -11,6 +11,7 @@ const LauncherTheme := preload("res://scripts/launcher_theme.gd")
 const Backdrop := preload("res://scripts/match_menu_backdrop.gd")
 
 const PresentationModel := preload("res://scripts/scenario_presentation_model.gd")
+const InterfaceLayout := preload("res://scripts/interface_layout.gd")
 
 var model_builder := PresentationModel.new()
 var match_definition: Dictionary = {}
@@ -85,7 +86,7 @@ func set_snapshot(snapshot: Dictionary) -> void:
 	var over := bool(presentation_model.get("over", false))
 	briefing_layer.visible = not briefing_dismissed and not over
 	result_layer.visible = over and not result_dismissed
-	objectives_panel.visible = not expedition and briefing_dismissed and not result_layer.visible
+	objectives_panel.visible = not expedition and not presentation_model.get("objectives", []).is_empty() and briefing_dismissed and not result_layer.visible
 	if over:
 		var victory := String(presentation_model.get("outcome", "")) == "victory"
 		expedition_button.visible = victory and match_definition.get("id") == "expedition_outpost"
@@ -113,9 +114,6 @@ func _objective_lines(objectives: Array) -> String:
 
 func _build_interface() -> void:
 	objectives_panel = PanelContainer.new()
-	objectives_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	objectives_panel.position = Vector2(-470, 52)
-	objectives_panel.size = Vector2(450, 112)
 	objectives_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	objectives_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.055, 0.06, 0.91)))
 	objectives_text = Label.new()
@@ -264,6 +262,11 @@ func _queue_layout() -> void:
 	_layout_panels.call_deferred()
 
 func _layout_panels() -> void:
+	if objectives_panel != null:
+		var top: Rect2 = InterfaceLayout.for_viewport(size)["top"]
+		var width := minf(450, maxf(1, size.x - 16))
+		objectives_panel.size = Vector2(width, 0)
+		objectives_panel.position = Vector2(size.x - width - 8, top.end.y + 62)
 	for panel in [briefing_panel, result_panel]:
 		if panel == null: continue
 		panel.set_anchors_preset(Control.PRESET_TOP_LEFT)

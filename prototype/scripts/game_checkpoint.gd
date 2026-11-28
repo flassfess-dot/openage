@@ -139,6 +139,15 @@ static func _digest(bytes: PackedByteArray) -> String:
 static func pack(checkpoint: Dictionary, progress: Callable = Callable()) -> Dictionary:
 	if progress.is_valid(): progress.call("encoding", 0, 0)
 	var bytes := var_to_bytes(checkpoint)
+	if checkpoint.has("landscape_v1"):
+		var landscape: Dictionary = checkpoint["landscape_v1"]
+		if landscape["compressed"].is_empty() or int(landscape["size"]) > MAX_BYTES: return {}
+		if bytes.size() - landscape["compressed"].size() + int(landscape["size"]) > MAX_BYTES:
+			# A nearly fully replaced landscape can have a larger patch than
+			# the complete world. Keep the ordinary archive limit in that case.
+			bytes = PackedByteArray()
+			if not _restore_landscape(checkpoint): return {}
+			bytes = var_to_bytes(checkpoint)
 	if bytes.is_empty() or bytes.size() > MAX_BYTES: return {}
 	var size := bytes.size()
 	if progress.is_valid(): progress.call("hashing", 0, 0)
@@ -163,7 +172,41 @@ static func unpack(blob: Dictionary) -> Dictionary:
 	var bytes := Marshalls.base64_to_raw(String(blob.get("data", ""))).decompress(int(blob["size"]), FileAccess.COMPRESSION_ZSTD)
 	if bytes.size() != int(blob["size"]) or _digest(bytes) != String(blob.get("sha256", "")): return {}
 	var decoded: Variant = bytes_to_var(bytes)
+	if decoded is Dictionary and decoded.has("landscape_v1"):
+		var landscape: Variant = decoded["landscape_v1"]
+		if not landscape is Dictionary or not landscape.get("compressed") is PackedByteArray or not landscape.get("size") is int: return {}
+		if landscape["size"] <= 0 or landscape["size"] > MAX_BYTES - bytes.size() + landscape["compressed"].size(): return {}
+		bytes = PackedByteArray()
+		if not _restore_landscape(decoded): return {}
 	return decoded if decoded is Dictionary and validate(decoded) else {}
+
+
+static func _restore_landscape(checkpoint: Dictionary) -> bool:
+	if not checkpoint.get("world") is Dictionary: return false
+	var patch: Variant = checkpoint["world"].get("resource_nodes")
+	if not patch is Dictionary or not patch.get("ids") is PackedInt64Array or not patch.get("changed") is Dictionary: return false
+	var landscape: Dictionary = checkpoint["landscape_v1"]
+	var raw: PackedByteArray = landscape["compressed"].decompress(landscape["size"], FileAccess.COMPRESSION_ZSTD)
+	if raw.size() != landscape["size"]: return false
+	var base: Variant = bytes_to_var(raw)
+	if not base is Array or base.size() != 2 or not base[0] is Dictionary or not base[1] is Array: return false
+	var rows: Array = base[1]
+	var by_id := {}
+	for row in rows:
+		if not row is Dictionary or not row.get("id") is int: return false
+		by_id[row["id"]] = row
+	var ids: PackedInt64Array = patch["ids"]
+	rows.resize(ids.size())
+	var changes: Dictionary = patch["changed"]
+	for index in range(ids.size()):
+		var id := ids[index]
+		var row: Variant = changes.get(id, by_id.get(id))
+		if not row is Dictionary or row.get("id") != id: return false
+		rows[index] = row
+	checkpoint["world"]["resource_nodes"] = rows
+	checkpoint["map_definition"] = base[0]
+	checkpoint.erase("landscape_v1")
+	return true
 
 static func validate(data: Dictionary) -> bool:
 	if int(data.get("version", -1)) != VERSION: return false

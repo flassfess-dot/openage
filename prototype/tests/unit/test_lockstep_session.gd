@@ -17,10 +17,13 @@ func _initialize() -> void:
 	for count in [2, 4, 8]:
 		verify_loopback(count)
 	verify_handshake_rejection()
+	verify_early_frame()
 	verify_conflicting_frame()
 	verify_host_only_command()
 	verify_actual_desync()
 	verify_spectator_and_disconnect_policy()
+	verify_async_hashes()
+	verify_async_desync_and_reset()
 	if failures.is_empty():
 		print("P12 deterministic 2/4/8-player lockstep loopback tests passed")
 		quit(0)
@@ -116,6 +119,25 @@ func verify_chat_and_desync(sessions: Array) -> void:
 	assert_equal(leader.phase, "aborted", "desync freezes the session instead of silently diverging")
 
 
+func verify_early_frame() -> void:
+	var sessions := create_sessions(3)
+	# The first client has seen every hello, while the host is still waiting
+	# for one. TCP preserves a connection's order, not ordering across clients.
+	for sender in sessions:
+		sessions[1].receive_packet(sender.hello_packet())
+	var first_frame: Dictionary = sessions[1].frame_packet(1, [])
+	assert_equal(sessions[0].receive_packet(first_frame), "", "early client frame survives a staggered handshake")
+	assert_true(not sessions[0].can_advance(), "an early frame cannot bypass the handshake")
+	for sender in sessions:
+		for receiver in sessions: receiver.receive_packet(sender.hello_packet())
+	for index in [0, 2]:
+		var packet: Dictionary = sessions[index].frame_packet(1, [])
+		for receiver in sessions: receiver.receive_packet(packet)
+	sessions[2].receive_packet(first_frame)
+	for session in sessions:
+		assert_true(bool(session.advance_one().get("advanced", false)), "every staggered peer advances the first tick without retransmission")
+
+
 func verify_handshake_rejection() -> void:
 	var sessions := create_sessions(2)
 	var bad_hello: Dictionary = sessions[1].hello_packet().duplicate(true)
@@ -194,6 +216,79 @@ func verify_spectator_and_disconnect_policy() -> void:
 	assert_equal(spectator.receive_packet({"kind": "abort", "protocol_version": 1, "sender_team": 99}), "abort_sender_invalid", "unknown sender cannot forge a peer abort")
 	assert_true(spectator.peer_disconnected(2).begins_with("peer_disconnected:"), "known peer disconnection explicitly aborts until a new match")
 	assert_equal(spectator.phase, "aborted", "disconnect freezes the spectator at the same tick")
+
+
+func verify_async_hashes() -> void:
+	var sessions := create_sessions(2, true)
+	_prepare_async_checkpoint(sessions)
+	var verifier := ReplaySystem.new()
+	var expected: String = verifier.world_state_hash(sessions[0].controller.simulation_world, 2, sessions[0].controller)
+	# Change live nested state after capture; neither this mutation nor a later
+	# tick may affect the checkpoint being encoded by the worker.
+	sessions[0].controller.simulation_world.get_units()[0]["hp"] = 1.0
+	var packets: Array[Dictionary] = []
+	for index in range(2): packets.append(sessions[index].frame_packet(3, []))
+	deliver(sessions, packets, false)
+	for session in sessions:
+		assert_true(bool(session.advance_one().get("advanced", false)), "simulation advances while an earlier hash is pending")
+	packets.clear()
+	for index in range(2): packets.append(sessions[index].frame_packet(4, []))
+	deliver(sessions, packets, false)
+	for session in sessions:
+		assert_true(not session.can_advance(), "a second checkpoint cannot overtake an uncollected hash")
+	var hashes: Array[Dictionary] = []
+	for session in sessions:
+		var packet: Dictionary = _wait_hash(session, 2)
+		assert_equal(String(session.local_hashes.get(2, "")), expected, "async hash retains the original tick and exact replay checksum")
+		if session.local_team > 0:
+			assert_equal(int(packet.get("tick", -1)), 2, "delayed packet identifies its captured tick")
+			hashes.append(packet)
+		else:
+			assert_true(packet.is_empty(), "spectator verifies locally without emitting a player packet")
+	deliver(sessions, hashes, false)
+	for session in sessions:
+		assert_equal(session.phase, "running", "late matching checkpoints are accepted")
+		session.shutdown_hashing()
+
+
+func verify_async_desync_and_reset() -> void:
+	var sessions := create_sessions(2)
+	_prepare_async_checkpoint(sessions)
+	var leader = sessions[0]
+	assert_equal(leader.receive_packet({"kind":"hash", "protocol_version":1, "sender_team":2, "tick":2, "sha256":"0".repeat(64)}), "", "remote hash may arrive before local worker completion")
+	_wait_hash(leader, 2)
+	assert_equal(leader.phase, "aborted", "a deferred mismatch still stops the session")
+	assert_equal(int(leader.first_divergence.get("tick", -1)), 2, "deferred mismatch identifies the original checkpoint")
+	var replacement = sessions[1]
+	var teams: Array[int] = [1, 2]
+	assert_equal(replacement.configure(replacement.controller, {"id":"replacement"}, 999, teams, 2, 2, true), "", "reconfiguration joins and discards pending old-world work")
+	assert_true(replacement.local_hashes.is_empty() and replacement.poll_hash_packet().is_empty(), "old checkpoint is not published into the new session")
+	for session in sessions: session.shutdown_hashing()
+
+
+func _prepare_async_checkpoint(sessions: Array) -> void:
+	for session in sessions: session.async_hashes = true
+	for sender in sessions:
+		for receiver in sessions: receiver.receive_packet(sender.hello_packet())
+	for tick in [1, 2]:
+		var packets: Array[Dictionary] = []
+		for session in sessions:
+			if session.local_team > 0: packets.append(session.frame_packet(tick, []))
+		deliver(sessions, packets, false)
+		for session in sessions:
+			var result: Dictionary = session.advance_one()
+			assert_true(bool(result.get("advanced", false)), "async fixture advances to its checkpoint")
+			assert_true(result.get("hash_packet", {}).is_empty(), "checkpoint encoding is deferred instead of blocking the simulation step")
+
+
+func _wait_hash(session, tick: int) -> Dictionary:
+	var deadline := Time.get_ticks_msec() + 10000
+	while Time.get_ticks_msec() < deadline and not session.local_hashes.has(tick):
+		var packet: Dictionary = session.poll_hash_packet()
+		if session.local_hashes.has(tick): return packet
+		OS.delay_msec(1)
+	assert_true(session.local_hashes.has(tick), "background checksum finishes within the test deadline")
+	return {}
 
 
 func create_sessions(count: int, include_spectator: bool = false) -> Array:

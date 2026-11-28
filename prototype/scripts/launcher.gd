@@ -11,6 +11,9 @@ const SaveProgressIndicator := preload("res://scripts/save_progress_indicator.gd
 const MatchDefinition := preload("res://scripts/match_definition.gd")
 const GAME_SCENE := preload("res://main.tscn")
 const MatchLoadJob := preload("res://scripts/match_load_job.gd")
+const LanRoom := preload("res://scripts/lan_lobby_session.gd")
+const LanMenu := preload("res://scripts/lan_menu.gd")
+const OnlineRelay := preload("res://scripts/online_relay_session.gd")
 
 const SCREEN_MAIN := "main"
 const SCREEN_SINGLE_PLAYER := "single_player"
@@ -18,6 +21,8 @@ const SCREEN_CAMPAIGNS := "campaigns"
 const SCREEN_RANDOM_MAP := "random_map"
 const SCREEN_LOADING := "loading"
 const SCREEN_SAVES := "saves"
+const SCREEN_NETWORK := "network"
+const SCREEN_NETWORK_ROOM := "network_room"
 
 const BACKGROUND_MAIN := "res://assets/menu/main-menu.png"
 const BACKGROUND_SINGLE_PLAYER := "res://assets/menu/single-player.png"
@@ -25,6 +30,7 @@ const BACKGROUND_BATTLE := "res://assets/menu/single-player.png"
 const BACKGROUND_PARCHMENT := "res://assets/menu/random-map.png"
 const DEFAULT_MAP_SIZE_ID := "supergiant"
 const DEFAULT_POPULATION_LIMIT := 500
+const MAP_GENERATION_SHARE := 0.55
 
 # Keep the paused single-player match in the scene tree while the launcher is
 # open, making both saving and returning to that match available here.
@@ -73,8 +79,21 @@ var _background_image: TextureRect
 var _background_tint: ColorRect
 var _screen_root: Control
 var _generation_job: RefCounted
-var _generation_started_at := 0
 var _finishing_generation := false
+var network_room
+var network_menu: LanMenu
+var network_name := "Игрок"
+var network_address := "127.0.0.1"
+var network_port := LanRoom.DEFAULT_PORT
+var network_online := OnlineRelay.has_role("guest")
+var online_relay
+var _online_action := ""
+var _network_host_settings: Dictionary = {}
+var _network_setup := false
+var _network_load_started := false
+var _network_preparing := false
+var _network_game_ready := false
+var _network_game
 
 
 func _ready() -> void:
@@ -95,6 +114,12 @@ func _ready() -> void:
 			campaign_matches.append(entry)
 	_build_shell()
 	_show_main_menu()
+	if "--verify-lan-menu" in OS.get_cmdline_user_args() and not get_tree().has_meta("lan_verification_started"):
+		get_tree().set_meta("lan_verification_started", true)
+		var verifier = load("res://tests/manual/verify_lan_menu_flow.gd").new()
+		verifier.launcher = self
+		get_tree().root.add_child.call_deferred(verifier)
+		return
 	if "--verify-match-smoothness" in OS.get_cmdline_user_args():
 		hide()
 		get_tree().root.add_child.call_deferred(load("res://tests/manual/verify_match_smoothness.gd").new())
@@ -161,6 +186,9 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	_poll_online_connection()
+	if network_room != null:
+		_poll_network_room()
 	if not _load_after_save.is_empty():
 		_poll_launcher_save()
 		if is_instance_valid(active_game) and active_game.manual_save_pending(): return
@@ -176,30 +204,29 @@ func _process(_delta: float) -> void:
 	if _load_job != null or _finishing_saved_load:
 		if _load_job != null and not _finishing_saved_load:
 			var loading: Dictionary = _load_job.snapshot()
-			_update_saved_load_progress(float(loading["progress"]), String(loading["stage"]))
+			_update_load_progress(float(loading["progress"]), String(loading["stage"]))
 			if bool(loading["complete"]):
 				_finishing_saved_load = true
 				var restored: Dictionary = _load_job.take_result()
 				_load_job = null
 				_finish_saved_load(restored)
 		else:
-			_update_saved_load_progress(_load_progress, _load_stage)
+			_update_load_progress(_load_progress, _load_stage)
 		return
 	_poll_launcher_save()
 	if current_screen != SCREEN_LOADING or _generation_job == null or _finishing_generation:
 		return
 	var snapshot: Dictionary = _generation_job.snapshot()
-	if generation_progress_bar != null:
-		generation_progress_bar.value = float(snapshot.get("progress", 0.0)) * 100.0
-	if status_label != null:
-		var elapsed_seconds := float(Time.get_ticks_msec() - _generation_started_at) / 1000.0
-		status_label.text = "%s  •  %.1f с" % [String(snapshot.get("stage", "Создание карты")), elapsed_seconds]
+	_update_load_progress(float(snapshot["progress"]) * MAP_GENERATION_SHARE, String(snapshot["stage"]))
 	if bool(snapshot.get("complete", false)):
 		_finishing_generation = true
 		_finish_generated_match()
 
 
 func _exit_tree() -> void:
+	_stop_online_connection()
+	if network_room != null: network_room.close()
+	if is_instance_valid(_network_game): _network_game.queue_free()
 	if _load_job != null: _load_job.shutdown()
 	if _retirement_thread.is_started(): _retirement_thread.wait_to_finish()
 	if _generation_job != null:
@@ -214,7 +241,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_show_main_menu()
 		SCREEN_SAVES:
 			_leave_save_menu()
-		SCREEN_CAMPAIGNS, SCREEN_RANDOM_MAP:
+		SCREEN_NETWORK, SCREEN_NETWORK_ROOM:
+			_cancel_network_room()
+		SCREEN_RANDOM_MAP:
+			if _network_setup: _show_multiplayer_menu()
+			else: _show_single_player_menu()
+		SCREEN_CAMPAIGNS:
 			_show_single_player_menu()
 		_:
 			pass
@@ -327,13 +359,254 @@ func _show_main_menu() -> void:
 		column.add_child(_menu_button("ПРОДОЛЖИТЬ ИГРУ", _resume_active_game, true, "Вернуться к текущему матчу", "resume"))
 	column.add_child(_menu_button("ОДИНОЧНАЯ ИГРА", _show_single_player_menu, true, "Кампании и случайная карта", "single_player"))
 	column.add_child(_menu_button("СОХРАНЕНИЯ И ЗАГРУЗКА", _show_save_menu, true, "Загрузить игру или сохранить текущий матч", "saves"))
-	column.add_child(_menu_button("СЕТЕВАЯ ИГРА", Callable(), false, "Сетевой режим ещё не готов", "multiplayer"))
+	column.add_child(_menu_button("СЕТЕВАЯ ИГРА", _show_multiplayer_menu, true, "Создать матч или подключиться к игре", "multiplayer"))
 	column.add_child(_menu_button("РЕДАКТОР СЦЕНАРИЕВ", Callable(), false, "Редактор сценариев ещё не готов", "scenario_editor"))
 	column.add_child(_menu_button("СПРАВКА", Callable(), false, "Раздел справки ещё не готов", "help"))
 	column.add_child(_menu_button("ВЫХОД", _quit_game, true, "Выйти из игры", "exit"))
 	status_label = _label("Текущий матч приостановлен" if has_game else "Недоступные разделы отмечены серым", 12, HORIZONTAL_ALIGNMENT_CENTER)
 	LauncherTheme.caption(status_label, 12)
 	column.add_child(status_label)
+
+
+func _show_multiplayer_menu(message: String = "") -> void:
+	if network_room == null: _stop_online_connection()
+	_network_setup = false
+	var root := _begin_screen(SCREEN_NETWORK, BACKGROUND_PARCHMENT, Color(0, 0, 0, 0.4))
+	root.add_child(_screen_title("СЕТЕВАЯ ИГРА"))
+	var panel := _make_panel(root, Vector2(72, 104), Vector2(656, 468), false)
+	network_menu = LanMenu.new()
+	panel.add_child(network_menu)
+	network_menu.build_entry(network_name, network_address, network_port, network_online, OnlineRelay.has_role("guest"), OnlineRelay.has_role("host"))
+	network_menu.create_requested.connect(func():
+		_read_network_entry()
+		_show_random_map_menu(true))
+	network_menu.join_requested.connect(_join_network_room)
+	network_menu.back_requested.connect(_cancel_network_room)
+	network_menu.status_label.text = message
+	status_label = network_menu.status_label
+
+
+func _read_network_entry() -> void:
+	network_online = network_menu.uses_server()
+	network_name = LanRoom.clean_name(network_menu.name_input.text)
+	network_address = network_menu.address_input.text.strip_edges()
+	# Commit typed SpinBox text before reading its numeric value.
+	network_menu.port_input.apply()
+	network_port = roundi(network_menu.port_input.value)
+
+
+func _host_network_room() -> void:
+	if network_room != null or not _online_action.is_empty(): return
+	_network_host_settings = _settings_from_controls()
+	if network_online:
+		_begin_online_connection("host")
+	else:
+		_open_host_room()
+
+
+func _open_host_room() -> void:
+	var room := LanRoom.new()
+	var error := room.host(_network_host_settings, network_port, network_name)
+	if not error.is_empty():
+		_stop_online_connection()
+		_show_multiplayer_menu(LanRoom.error_message(error))
+		return
+	network_room = room
+	_show_network_room()
+
+
+func _join_network_room() -> void:
+	if network_room != null or not _online_action.is_empty(): return
+	_read_network_entry()
+	if network_online:
+		_begin_online_connection("guest")
+	else:
+		_open_guest_room()
+
+
+func _open_guest_room() -> void:
+	var room := LanRoom.new()
+	var error := room.join(network_address, network_port, network_name)
+	if not error.is_empty():
+		_stop_online_connection()
+		_show_multiplayer_menu(LanRoom.error_message(error))
+		return
+	network_room = room
+	network_menu.create_button.disabled = true
+	network_menu.join_button.disabled = true
+	status_label.text = "Вход в комнату… Нажмите «Назад», чтобы отменить." if network_online else "Подключение к %s:%d… Нажмите «Назад», чтобы отменить." % [network_address, network_port]
+
+
+func _begin_online_connection(role: String) -> void:
+	_stop_online_connection()
+	online_relay = OnlineRelay.new()
+	var error: String = online_relay.start(role, network_port)
+	if not error.is_empty():
+		_stop_online_connection()
+		_show_multiplayer_menu(OnlineRelay.error_message(error))
+		return
+	_online_action = role
+	if current_screen == SCREEN_NETWORK:
+		network_menu.create_button.disabled = true
+		network_menu.join_button.disabled = true
+		network_menu.mode_input.disabled = true
+	elif is_instance_valid(start_button):
+		start_button.disabled = true
+	status_label.text = "Подключение к игровому серверу…"
+
+
+func _poll_online_connection() -> void:
+	if online_relay == null: return
+	online_relay.poll()
+	if online_relay.phase == "failed":
+		if network_room != null:
+			network_room.fail("relay_connect_failed")
+		else:
+			var message := OnlineRelay.error_message(online_relay.last_error)
+			_stop_online_connection()
+			_show_multiplayer_menu(message)
+	elif online_relay.phase == "ready" and not _online_action.is_empty():
+		var action := _online_action
+		_online_action = ""
+		if action == "host": _open_host_room()
+		else: _open_guest_room()
+
+
+func _stop_online_connection() -> void:
+	_online_action = ""
+	if online_relay != null:
+		online_relay.stop()
+		online_relay = null
+
+
+func _show_network_room() -> void:
+	var root := _begin_screen(SCREEN_NETWORK_ROOM, BACKGROUND_PARCHMENT, Color(0, 0, 0, 0.4))
+	root.add_child(_screen_title("КОМНАТА ОЖИДАНИЯ"))
+	var panel := _make_panel(root, Vector2(40, 108), Vector2(720, 444), false)
+	network_menu = LanMenu.new()
+	panel.add_child(network_menu)
+	network_menu.build_room(network_room, skirmish_catalog, network_online)
+	network_menu.back_requested.connect(_cancel_network_room)
+	network_menu.ready_requested.connect(func(value): network_room.set_ready(value))
+	network_menu.start_requested.connect(func(): network_room.start_match())
+	status_label = network_menu.status_label
+
+
+func _poll_network_room() -> void:
+	network_room.poll()
+	if network_room.phase == "failed":
+		if _generation_job != null or _network_preparing:
+			if is_instance_valid(status_label): status_label.text = LanRoom.error_message(network_room.last_error)
+			return
+		_finish_network_failure()
+		return
+	if network_room.phase == "waiting":
+		if current_screen == SCREEN_NETWORK: _show_network_room()
+		if current_screen == SCREEN_NETWORK_ROOM: network_menu.refresh_room(network_room, skirmish_catalog)
+	elif network_room.phase == "loading" and not _network_load_started:
+		_begin_network_generation()
+	elif network_room.phase == "playable" and _network_game_ready:
+		var game = _network_game
+		game.network_relay = network_room.take_transport()
+		game.online_relay = online_relay
+		online_relay = null
+		network_room = null
+		_network_game = null
+		game.prepared_load_bootstrap = false
+		game.resume_from_launcher()
+		get_tree().current_scene = game
+		queue_free()
+
+
+func _begin_network_generation() -> void:
+	_network_load_started = true
+	_network_game_ready = false
+	_finishing_generation = false
+	_show_loading_screen("ЗАГРУЗКА СЕТЕВОГО МАТЧА", "Создание общей карты")
+	var cancel := _menu_button("ОТМЕНА", _cancel_network_room, true, "Отменить запуск сетевого матча", "network_cancel", true)
+	cancel.position = Vector2(300, 524)
+	cancel.size = Vector2(200, 42)
+	_screen_root.add_child(cancel)
+	_load_started_at = Time.get_ticks_msec()
+	_load_progress = 0.0
+	_generation_job = GenerationJob.new()
+	if not _generation_job.start(network_room.settings):
+		_generation_job = null
+		network_room.fail("peer_load_failed")
+
+
+func _finish_network_generated_match() -> void:
+	last_generated_match = _generation_job.take_result()
+	_generation_job = null
+	if network_room.phase == "failed":
+		_finish_network_failure()
+		return
+	if not bool(last_generated_match.get("valid", false)):
+		network_room.fail("peer_load_failed")
+		_finish_network_failure()
+		return
+	_network_preparing = true
+	_update_load_progress(MAP_GENERATION_SHARE, "Подготовка сетевого мира")
+	_discard_active_game()
+	var game = GAME_SCENE.instantiate()
+	_network_game = game
+	game.prepared_load_bootstrap = true
+	game.process_mode = Node.PROCESS_MODE_DISABLED
+	game.hide()
+	game.match_path = String(last_generated_match["identity"])
+	game.match_definition_override = last_generated_match["definition"]
+	game.map_definition_override = last_generated_match["map_data"]
+	game.network_role = "host" if network_room.is_host else "join"
+	game.network_address = network_address
+	game.network_port = network_port
+	game.local_player_team = network_room.local_team
+	game.network_relay = network_room.relay
+	get_tree().root.add_child(game)
+	var progress := func(value: float, stage: String):
+		_update_load_progress(lerpf(MAP_GENERATION_SHARE, 0.99, value), stage)
+	var initialized: bool = await game.initialize_generated_match_async(last_generated_match["catalog"], progress)
+	_network_preparing = false
+	if not initialized or game.network_session == null or network_room.phase == "failed":
+		if network_room.phase != "failed": network_room.fail("peer_load_failed")
+		_finish_network_failure()
+		return
+	_network_game_ready = true
+	var state_hash: String = game.network_session.codec.world_state_hash(game.simulation_world, 0, game.game_controller)
+	network_room.mark_loaded(game.network_session.match_fingerprint + ":" + state_hash)
+	_update_load_progress(0.99, "Карта готова. Ожидание загрузки остальных игроков…")
+
+
+func _finish_network_failure() -> void:
+	var message := LanRoom.error_message(network_room.last_error)
+	if online_relay != null and online_relay.phase == "failed":
+		message = OnlineRelay.error_message(online_relay.last_error)
+	elif network_online and not network_room.is_host and network_room.local_team == 0:
+		message = "Комната ещё не открыта или хозяин недоступен. Дождитесь создания комнаты и нажмите «Подключиться» ещё раз."
+	_stop_online_connection()
+	network_room.close()
+	network_room = null
+	if is_instance_valid(_network_game): _network_game.queue_free()
+	_network_game = null
+	_network_load_started = false
+	_network_preparing = false
+	_network_game_ready = false
+	_finishing_generation = false
+	_show_multiplayer_menu(message)
+
+
+func _cancel_network_room() -> void:
+	_stop_online_connection()
+	if network_room != null:
+		if _network_load_started:
+			network_room.fail("cancelled")
+			return
+		network_room.close()
+		network_room = null
+		_show_multiplayer_menu()
+	elif current_screen == SCREEN_NETWORK:
+		_show_main_menu()
+	else:
+		_show_multiplayer_menu()
 
 
 func _show_single_player_menu() -> void:
@@ -413,7 +686,8 @@ func _launch_selected_campaign() -> void:
 	_launch_entry(campaign_selector.get_item_metadata(campaign_selector.selected))
 
 
-func _show_random_map_menu() -> void:
+func _show_random_map_menu(networked: bool = false) -> void:
+	_network_setup = networked
 	var root := _begin_screen(SCREEN_RANDOM_MAP, BACKGROUND_PARCHMENT, Color(0.0, 0.0, 0.0, 0.40))
 	setting_controls.clear()
 	player_controls.clear()
@@ -428,7 +702,7 @@ func _show_random_map_menu() -> void:
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 14)
 	margins.add_child(layout)
-	var title := _label("СЛУЧАЙНАЯ КАРТА", 32, HORIZONTAL_ALIGNMENT_CENTER)
+	var title := _label("СЕТЕВАЯ ИГРА — НАСТРОЙКИ" if networked else "СЛУЧАЙНАЯ КАРТА", 32, HORIZONTAL_ALIGNMENT_CENTER)
 	LauncherTheme.heading(title, 32)
 	_readable_map_label(title)
 	layout.add_child(title)
@@ -454,18 +728,18 @@ func _show_random_map_menu() -> void:
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 16)
 	layout.add_child(footer)
-	status_label = _label("Случайная цивилизация определяется по seed карты", 14)
+	status_label = _label("Места займут подключившиеся игроки. Настройки карты получат все участники." if networked else "Случайная цивилизация определяется по seed карты", 14)
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	LauncherTheme.caption(status_label, 14)
 	_readable_map_label(status_label)
 	footer.add_child(status_label)
-	var back_button := _menu_button("НАЗАД", _show_single_player_menu, true, "Вернуться", "back", true)
+	var back_button := _menu_button("НАЗАД", _show_multiplayer_menu if networked else _show_single_player_menu, true, "Вернуться", "back", true)
 	LauncherTheme.apply_secondary_button(back_button, 16)
 	back_button.custom_minimum_size = Vector2(168, 48)
 	footer.add_child(back_button)
-	start_button = _menu_button("НАЧАТЬ ИГРУ", _launch_custom_skirmish, bool(skirmish_catalog.get("valid", false)), "Создать случайную карту", "start", true)
+	start_button = _menu_button("СОЗДАТЬ КОМНАТУ" if networked else "НАЧАТЬ ИГРУ", _host_network_room if networked else _launch_custom_skirmish, bool(skirmish_catalog.get("valid", false)), "Создать комнату ожидания" if networked else "Создать случайную карту", "start", true)
 	LauncherTheme.apply_secondary_button(start_button, 16)
 	start_button.custom_minimum_size = Vector2(216, 48)
 	footer.add_child(start_button)
@@ -485,12 +759,15 @@ func _build_general_settings() -> Control:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 8)
 	column.add_child(grid)
-	setting_controls["map_size_id"] = _add_catalog_option(grid, "Размер карты", skirmish_catalog.get("map_sizes", []), DEFAULT_MAP_SIZE_ID)
+	setting_controls["map_size_id"] = _add_catalog_option(grid, "Размер карты", skirmish_catalog.get("map_sizes", []), "standard" if _network_setup else DEFAULT_MAP_SIZE_ID)
 	setting_controls["map_type_id"] = _add_catalog_option(grid, "Тип карты", skirmish_catalog.get("map_types", []), "grasslands")
 	setting_controls["climate_id"] = _add_catalog_option(grid, "Климат", skirmish_catalog.get("climates", []), "temperate")
 	setting_controls["resource_preset_id"] = _add_catalog_option(grid, "Ресурсы", skirmish_catalog.get("resource_presets", []), "standard")
 	setting_controls["starting_age_id"] = _add_catalog_option(grid, "Начальная эпоха", skirmish_catalog.get("starting_ages", []), "stone")
 	setting_controls["ai_difficulty_id"] = _add_catalog_option(grid, "Сложность", skirmish_catalog.get("ai_difficulties", []), "standard")
+	if _network_setup:
+		grid.get_child(grid.get_child_count() - 2).hide()
+		setting_controls["ai_difficulty_id"].hide()
 	setting_controls["victory_mode_id"] = _add_catalog_option(grid, "Условие победы", skirmish_catalog.get("victory_modes", []), "conquest")
 	setting_controls["population_limit"] = _add_value_option(grid, "Население", skirmish_catalog.get("population_limits", []), DEFAULT_POPULATION_LIMIT)
 
@@ -573,9 +850,9 @@ func _build_player_settings() -> Control:
 		var controller := OptionButton.new()
 		_style_map_option(controller, 154.0)
 		_add_option_item(controller, "Игрок", "human")
-		_add_option_item(controller, "Компьютер", "ai")
+		_add_option_item(controller, "Сетевой игрок" if _network_setup else "Компьютер", "remote" if _network_setup else "ai")
 		_add_option_item(controller, "Закрыт", "closed")
-		_select_metadata(controller, "human" if slot == 1 else "ai" if slot == 2 else "closed")
+		_select_metadata(controller, "human" if slot == 1 else ("remote" if _network_setup else "ai") if slot == 2 else "closed")
 		row.add_child(controller)
 
 		var civilization := OptionButton.new()
@@ -659,7 +936,8 @@ func _launch_custom_skirmish() -> void:
 	if not is_inside_tree() or current_screen != SCREEN_LOADING:
 		return
 	_generation_job = GenerationJob.new()
-	_generation_started_at = Time.get_ticks_msec()
+	_load_started_at = Time.get_ticks_msec()
+	_load_progress = 0.0
 	_finishing_generation = false
 	if not _generation_job.start(settings):
 		_generation_job = null
@@ -668,6 +946,9 @@ func _launch_custom_skirmish() -> void:
 
 
 func _finish_generated_match() -> void:
+	if _network_load_started:
+		_finish_network_generated_match()
+		return
 	last_generated_match = _generation_job.take_result()
 	_generation_job = null
 	if not bool(last_generated_match.get("valid", false)):
@@ -676,22 +957,29 @@ func _finish_generated_match() -> void:
 		status_label.text = "Карта не создана: %s" % error_text
 		_finishing_generation = false
 		return
-	if generation_progress_bar != null:
-		generation_progress_bar.value = 100.0
-	if status_label != null:
-		status_label.text = "Карта готова. Запуск игры…"
-	await get_tree().create_timer(0.12).timeout
-	_launch_generated_match(last_generated_match)
-
-
-func _launch_generated_match(match_data: Dictionary) -> void:
+	_update_load_progress(MAP_GENERATION_SHARE, "Подготовка игрового мира")
 	_discard_active_game()
 	await get_tree().process_frame
 	var game = GAME_SCENE.instantiate()
-	game.match_path = String(match_data["identity"])
-	game.match_definition_override = match_data["definition"].duplicate(true)
-	game.map_definition_override = match_data["map_data"].duplicate(true)
+	game.prepared_load_bootstrap = true
+	game.process_mode = Node.PROCESS_MODE_DISABLED
+	game.hide()
+	game.match_path = String(last_generated_match["identity"])
+	game.match_definition_override = last_generated_match["definition"]
+	game.map_definition_override = last_generated_match["map_data"]
 	get_tree().root.add_child(game)
+	var progress := func(value: float, stage: String):
+		_update_load_progress(lerpf(MAP_GENERATION_SHARE, 0.99, value), stage)
+	if not await game.initialize_generated_match_async(last_generated_match["catalog"], progress):
+		game.queue_free()
+		_finishing_generation = false
+		_show_random_map_menu()
+		status_label.text = "Не удалось подготовить игровой мир"
+		return
+	_update_load_progress(1.0, "Игра готова")
+	await get_tree().process_frame
+	game.prepared_load_bootstrap = false
+	game.resume_from_launcher()
 	get_tree().current_scene = game
 	queue_free()
 
@@ -772,10 +1060,11 @@ func _on_player_count_changed(value: float) -> void:
 		if not active:
 			_select_metadata(controller, "closed")
 		elif String(controller.get_item_metadata(controller.selected)) == "closed":
-			_select_metadata(controller, "human" if index == 0 else "ai")
+			_select_metadata(controller, "human" if index == 0 else ("remote" if _network_setup else "ai"))
 		for key in ["controller", "civilization_id", "color_index", "alliance_id"]:
 			var control: BaseButton = controls[key]
 			control.disabled = not active
+		if _network_setup: controller.disabled = true
 
 
 func _add_catalog_option(parent: Control, title: String, entries: Array, default_id: String) -> OptionButton:
@@ -1107,7 +1396,7 @@ func _loading_window_close() -> void:
 	if not is_instance_valid(active_game): get_tree().quit()
 
 
-func _update_saved_load_progress(value: float, stage: String) -> void:
+func _update_load_progress(value: float, stage: String) -> void:
 	_load_progress = maxf(_load_progress, clampf(value, 0.0, 1.0))
 	_load_stage = stage
 	if is_instance_valid(generation_progress_bar): generation_progress_bar.value = _load_progress * 100.0
@@ -1135,7 +1424,7 @@ func _finish_saved_load(restored: Dictionary) -> void:
 	game.process_mode = Node.PROCESS_MODE_DISABLED
 	game.hide()
 	get_tree().root.add_child(game)
-	if not await game.initialize_prepared_load_async(restored, _update_saved_load_progress):
+	if not await game.initialize_prepared_load_async(restored, _update_load_progress):
 		var reason := String(game.last_save_error)
 		restored["autosave"].shutdown()
 		game.queue_free()
@@ -1149,7 +1438,7 @@ func _finish_saved_load(restored: Dictionary) -> void:
 		retiring = [active_game.background_saves, active_game.autosave]
 		runtime_owners = [active_game.simulation_world, active_game.game_controller]
 	if not retiring.is_empty():
-		_update_saved_load_progress(0.99, "Завершение текущих сохранений")
+		_update_load_progress(0.99, "Завершение текущих сохранений")
 		if _retirement_thread.start(MatchLoadJob.close_saves.bind(retiring)) != OK:
 			game.queue_free()
 			_saved_load_failed("load_worker_unavailable")
@@ -1162,11 +1451,11 @@ func _finish_saved_load(restored: Dictionary) -> void:
 	await get_tree().process_frame
 	while is_instance_valid(previous_scene): await get_tree().process_frame
 	if not runtime_owners.is_empty():
-		_update_saved_load_progress(0.99, "Освобождение предыдущей игры")
+		_update_load_progress(0.99, "Освобождение предыдущей игры")
 		var retirement_task := WorkerThreadPool.add_task(MatchLoadJob.release_retired.bind(runtime_owners), false, "Retire previous match")
 		while not WorkerThreadPool.is_task_completed(retirement_task): await get_tree().process_frame
 		WorkerThreadPool.wait_for_task_completion(retirement_task)
-	_update_saved_load_progress(1.0, "Игра готова")
+	_update_load_progress(1.0, "Игра готова")
 	await get_tree().process_frame
 	game.prepared_load_bootstrap = false
 	game.resume_from_launcher()

@@ -1,0 +1,51 @@
+{
+  "generator": "Built-in ImageGen",
+  "transparent_background": true,
+  "prompt_prefix": "Produce a finished, perfectly regular SQUARE 2 by 2 sprite atlas of FOUR deliberately DIFFERENT new handmade inventory and command paintings for the 1998 historical RTS Rise of Rome. Each quadrant is a separate, square, isolated transparent cutout, with a quiet clear gutter 4 percent of the side around every object so the four quadrants can be mechanically separated. No grid lines, text, lettering, tile panels, logos, frames, numbers, backgrounds, ground, cast shadows on the canvas or dropped outlines. Closely observe the two provided references for THE PICTORIAL LANGUAGE ONLY: the approved russet shield with a short Roman gladius and magnified actual tiny metal paintings from the original 1997 game. Do not repeat their composition. Actual subjects are listed below in reading order. Paint naturalistic historical objects as a 1990s illustrator aiming for realism under the constraints of an indexed palette, like hand-retouched scans. Eliminate plastic smooth gradients and puffy fantasy contours. Make the objects read boldly with broad irregular planes in period ochre, shadow umber, iron and body colours, limited bright accents and believable wear; NOT shiny game loot, not cartoon and not photographic hyperdetail or 3D studio lighting. A painted silver surface has a broad nearly pearl grey face close to a much darker steel plane as in the reference blades. Realistic proportions; paint a tight fragment or bust rather than a small full figure. Each subject should look like a crop from a material study at the small 50-pixel resolution. Light is from top left. Make the shapes large in the four squares but give them a little clear gutter. All empty space should have real transparent alpha. All four quadrants equally sized and centered. ",
+  "style_reference": "reports/hud-defensive-blade-metal/assets/defensive.png",
+  "materials_reference": "Original Interfac 50729 technology frames 30, 37 and 47",
+  "sheets": [
+    [
+      "archer",
+      "swordsman",
+      "priest",
+      "inventory"
+    ],
+    [
+      "scout",
+      "medic",
+      "captain",
+      "pickup"
+    ],
+    [
+      "point",
+      "iron",
+      "shield",
+      "scales"
+    ],
+    [
+      "seal",
+      "fibula",
+      "balm",
+      "incense"
+    ]
+  ],
+  "subjects": {
+    "archer": "Upper-left square: a lean ancient Mediterranean archer in three-quarter bust turned slightly to the right. Tawny sunlit cheek and angular nose, short black hair, ochre tunic with a broad vivid royal-blue sash crossing the upper torso. His curved dark wooden bow rises close along his right shoulder, its slender string visible against skin. Show from chest up, equipment and face unmistakable; calm, not attacking.",
+    "swordsman": "Upper-right square: adult Roman swordsman bust in side-three-quarter profile to the left, half a dull bronze helmet encircling his face and a modest rust-red transverse crest. A broad royal-blue shoulder cape is prominent across his lower chest. A cropped diagonal silver gladius in a different plane to the left of his shoulder; barely a hint of russet shield on the other side. Human, stoic, plausible soldier.",
+    "priest": "Lower-left square: ancient grey-haired field priest in three-quarter profile, short pale beard, linen mantle and a broad woven saturated royal-blue stole on the shoulder. He leans on a knotted dark wood staff close to one side of the face. Quiet Near Eastern appearance. Clearly an older priest, no cross, aura, crown, or fantasy costume.",
+    "inventory": "Lower-right square: ancient travelling leather satchel to represent inventory. A full, dark russet leather pouch, hanging diagonally with a turned-over flap, a closed bronze clasp and one raised handle. Strong compact silhouette. Golden brown highlights on worn edges. No gems, writing or modern buckles.",
+    "scout": "Upper-left square: an opened pale ochre map with two thick curled parchment corners, seen obliquely. One winding dark blue river and one dark red path with two different mountain shapes. It must instantly look like a field map at 50 pixels. No alphabet or numbers.",
+    "medic": "Upper-right square: a diagonally placed pale linen field-bandage roll with a recognizable dark spiral opening, two substantial bands of shadow and one loose ribbon end draped down to the lower-right. Undyed linen in broad ivory and umber planes. Only a field dressing for the medic ability.",
+    "captain": "Lower-left square: a fragment of a close shield wall for the formation ability, three separate, overlapped convex oxblood shields with warm bronze rims and iron bosses. A central shield faces the eye with two flanking behind it. Distinct three tops. Paint the iron with broad pearl-gray and charcoal gray facets. No people, no scenery, no swords.",
+    "pickup": "Lower-right square: a weather-browned ancient hand seen in side view, pinching a single thick ochre gold coin between index and thumb as if picking it up. Three other fingers curl in supporting shadow. Cropped wrist with plain cloth cuff. The round coin is prominent at top right. No hand signs or letters; a tactile compact icon for recovering loot.",
+    "point": "Upper-left square: an ancient broad leaf-shaped BRONZE spearhead on diagonal from bottom left to top right, its short round dark socket at bottom. Convex leaf silhouette with broadest part in the upper half. Large differentiated yellow olive and ancient browngreen planes on either side of the ridge. No shaft or other objects.",
+    "iron": "Upper-right square: ancient IRON spearhead, angular and long, markedly different triangular outline with a defined shoulder, dark socket. Diagonal from bottom-left to upper-right. The upper facet is a broad stretch of cold pearl-silver against a narrow charcoal facet, with a few stepped grey pixels at the ridge like the original game sword. An isolated game item in three-quarter view.",
+    "shield": "Lower-left square: a single round, slightly oblique convex trophy shield; worn dark auburn hide, warm wooden body, thin bound bronze rim, distinct small domed silver iron boss. A few bold shallow wear marks in side light. Tightly framed with a pronounced circular outline. No sword, person, star or emblem.",
+    "scales": "Lower-right square: an ancient sleeveless scale cuirass hanging upright, two dark leather shoulder straps and cut-out neck, four or five readily distinguishable rows of overlapping bronze scales on dark red-brown hide. A chest-shaped shoulder line tapering at the waist. Solid pale brass chips of light on a few overlapping scales, shadow grouped into a broad side plane. No person or mannequin.",
+    "seal": "Upper-left square: antique bronze signet ring at a three quarter tilt, sculpted carnelian-red oval seal face carrying one shallow archaic profile impression and thick smooth round loop with a readily visible open hole. Broad dark oxidized bronze vs illuminated cream-bronze planes. Ancient well-used seal of an officer.",
+    "fibula": "Upper-right square: ancient winged bronze fibula brooch resting diagonally, two short wings of patinated green-bronze spread out from a worn amber-red stud at center. Catch pin indicated below. Distinct pairs of grouped feather planes, no heraldic Victorian ornament. A convincing wearable object.",
+    "balm": "Lower-left square: narrow-necked ancient squat single handled ceramic balm flask with dull olive-green slip and thick folded cream linen cover tied with string. Strong broad moss-green, ochre and cream masses. It has a legible handle opening. No glass or colored liquid.",
+    "incense": "Lower-right square: ancient terracotta incense burner on a low tripod, broad rust-red bowl with dark charcoal and one short pale bluish-grey curl of smoke clearly rooted in the bowl. A small yellow-ochre edge catches the light, no flames and no surrounding atmosphere. Deliberately different silhouette from the closed green jar."
+  }
+}

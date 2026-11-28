@@ -43,17 +43,22 @@ func _initialize() -> void:
 	game.sync_world_state()
 	game.refresh_hud_model()
 	check(not hud.score_panel.visible, "score overlay starts closed")
-	for width in [1280, 800, 640, 360]:
+	for width in [1920, 1280, 1024, 800, 720, 640, 360, 320]:
 		viewport.size = Vector2i(width, 720)
 		game.hud_controls.size = Vector2(width, 720)
 		await process_frame
 		var map_rect: Rect2 = game.minimap_geometry()["rectangle"]
+		var surround: Rect2 = hud.current_layout.minimap_plane
 		for button in [hud.idle_worker_button, hud.score_button]:
 			var button_rect: Rect2 = button.get_global_rect()
-			check(Rect2(Vector2.ZERO, viewport.size).encloses(button_rect), "minimap button fits at width %d" % width)
+			check(surround.grow(-4).encloses(button_rect), "minimap buttons clear the frame at width %d" % width)
+			check(button_rect.size.x == button_rect.size.y and button._has_point(button_rect.size / 2), "disc accepts its centre at width %d" % width)
 			for corner in [button_rect.position, button_rect.end - Vector2.ONE, Vector2(button_rect.position.x, button_rect.end.y - 1), Vector2(button_rect.end.x - 1, button_rect.position.y)]:
+				check(not button._has_point(corner - button_rect.position), "transparent corner has no hit target")
 				check(not Aperture.contains(corner, map_rect), "button leaves clickable minimap exposed at %d" % width)
 		var camera: Vector2 = game.view_offset
+		click_at(viewport, hud.score_button.get_global_rect().position + Vector2.ONE)
+		check(not hud.score_panel.visible and game.view_offset == camera, "corner click passes through the score button")
 		click(viewport, hud.score_button)
 		check(hud.score_panel.visible and hud.score_panel.players.size() == 2, "click shows both scores at width %d" % width)
 		if hud.score_panel.players.size() == 2:
@@ -73,6 +78,8 @@ func _initialize() -> void:
 			for button in [hud.idle_worker_button, hud.score_button]:
 				var region := Rect2i(button.get_global_rect())
 				check(shown.get_region(region).get_data() != background.get_region(region).get_data(), "minimap frame does not cover button at width %d" % width)
+				for corner in [region.position, region.end - Vector2i.ONE, Vector2i(region.position.x, region.end.y - 1), Vector2i(region.end.x - 1, region.position.y)]:
+					check(shown.get_pixelv(corner) == background.get_pixelv(corner), "original stone shows through each round button corner")
 				button.show()
 		click(viewport, hud.score_button)
 		check(not hud.score_panel.visible and camera == game.view_offset, "second click hides scores and preserves camera")
@@ -93,7 +100,9 @@ func _initialize() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 func click(viewport: Viewport, button: Button) -> void:
-	var point := button.get_global_rect().get_center()
+	click_at(viewport, button.get_global_rect().get_center())
+
+func click_at(viewport: Viewport, point: Vector2) -> void:
 	var hover := InputEventMouseMotion.new()
 	hover.position = point
 	viewport.push_input(hover, true)

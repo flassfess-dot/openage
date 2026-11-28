@@ -1,0 +1,18 @@
+{
+  "sourceArtwork": {
+    "a": "a.png",
+    "b": "b.png",
+    "c": "c.png",
+    "d": "master.png"
+  },
+  "imageGeneration": "Built-in ImageGen. master-prompt.json describes the common composition. detail-prompts.json describes the three paint-overs.",
+  "registration": "All four source paintings use the same 1254-pixel coordinate space. Crop [147,40,928,1204], fit to 38 by 49 pixels, place at (6,0) in a 50 by 50 canvas. All four sprites use the alpha of the common master.",
+  "raster": "Lanczos3 followed by mild sharpening, sigma 0.55, m1 0.55, m2 1.30. Map to original Rise of Rome JASC palette 50500 by red-mean weighted RGB distance. Clean edge alpha below 14 and above 245.",
+  "levels": {
+    "a": "Large painted masses. Warm hide pixels use original palette entries 71, 69 and 122.",
+    "b": "Broad modelled light and a broken lit rim, with minimal surface texture.",
+    "c": "Selected wear and boss fixings. Local luminance contrast is restored on the painted iron and upper-left wear to survive the downsample.",
+    "d": "Full texture of the common painted master. Retain small surface marks by restoring local luminance contrast in opaque regions."
+  },
+  "comparison": "Enabled normal state of actual Godot match HUD controls on Roman and Egyptian backplates. Each 50 px cell retains its built-in B, V or R key label and filtering. Original Build and Repair art is the imported 50721 frames 2 and 0 respectively."
+}

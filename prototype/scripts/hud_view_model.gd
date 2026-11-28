@@ -110,7 +110,6 @@ func _build_from_selected(snapshot: Dictionary, selected: Array, formation_name:
 		"tick": int(snapshot.get("tick", 0)),
 		"icon_team": observer_team,
 		"score_players": player_state.get("players", []),
-		"idle_worker_icon_id": _icon_id_for_kind("villager", {"team": observer_team}),
 		"resources": {
 			"wood": int(player_state.get("wood", 0)),
 			"food": int(player_state.get("food", 0)),

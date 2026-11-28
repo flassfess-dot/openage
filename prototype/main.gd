@@ -91,6 +91,7 @@ const GameSaveArchive := preload("res://scripts/game_save_archive.gd")
 var prepared_load_bootstrap := false
 const LockstepSession := preload("res://scripts/lockstep_session.gd")
 const LockstepTcpRelay := preload("res://scripts/lockstep_tcp_relay.gd")
+const LanLobbySession := preload("res://scripts/lan_lobby_session.gd")
 const NavigationLoading := preload("res://scripts/navigation_loading.gd")
 var navigation_loading := NavigationLoading.new()
 var navigation_loading_label: Label
@@ -196,13 +197,19 @@ var network_address := "127.0.0.1"
 var network_port: int = 39741
 var network_session
 var network_relay
+var online_relay
 var network_accumulator := 0.0
 var network_hello_cooldown := 0.0
+# Keep 200 ms of command frames in flight instead of one round trip per tick.
+# InputCommandRouter schedules new orders after the last submitted frame.
+const NETWORK_INPUT_LEAD_TICKS := 4
 var network_frame_submitted_tick := 0
 var pending_network_commands: Array = []
 var network_sent_commands: Dictionary = {}
 var network_feedback_by_command: Dictionary = {}
 var network_chat_input: LineEdit
+var network_last_progress_msec := 0
+var network_failure_announced := false
 
 var units: Array = []
 var resource_nodes: Array = []
@@ -331,7 +338,7 @@ var scenario_overlay: ScenarioOverlay
 var terrain_canvas: TerrainCanvas
 var initial_environment_preparing := false
 var initial_environment_progress := 0.0
-var initial_environment_generation := 0
+signal initial_environment_frame
 var graphics_diagnostic_path := ""
 var graphics_diagnostic_file: FileAccess
 var graphics_diagnostic_next_us := 0
@@ -682,8 +689,7 @@ func _process_owner_presentation(delta: float) -> void:
 func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--diagnostic-graphics-log="): graphics_diagnostic_path = arg.trim_prefix("--diagnostic-graphics-log=")
-	# Loading supplies a fully restored worker-owned match. The launcher awaits
-	# its explicit initialization instead of bootstrapping a disposable game.
+	# The launcher prepares a generated or restored match behind its loading screen.
 	if prepared_load_bootstrap: return
 	_graphics_diagnostic("before_catalog")
 	resource_catalog = ResourceCatalog.new()
@@ -718,7 +724,7 @@ func _graphics_diagnostic(stage: String) -> void:
 	graphics_diagnostic_file.flush()
 
 
-func _initialize_scene_from_catalog(for_saved_game: bool = false) -> void:
+func _initialize_scene_from_catalog(for_saved_game: bool = false, startup_progress: Callable = Callable()) -> void:
 	match_preferences.load_settings()
 	get_tree().auto_accept_quit = false
 	if not for_saved_game: get_window().close_requested.connect(_request_window_quit)
@@ -851,7 +857,11 @@ func _initialize_scene_from_catalog(for_saved_game: bool = false) -> void:
 	navigation_loading_label.z_index = 4096
 	navigation_loading_label.hide()
 	add_child(navigation_loading_label)
-	if not for_saved_game: reset_game()
+	if not for_saved_game:
+		if startup_progress.is_valid():
+			await reset_game(startup_progress)
+		else:
+			reset_game()
 	_apply_audio_preferences()
 	get_node("/root/WindowMode").mode_changed.connect(_on_window_mode_changed)
 	if not network_role.is_empty():
@@ -898,7 +908,7 @@ func _sync_music_playback() -> void:
 	var paused := not simulation_owner.pending and game_controller != null and game_controller.paused
 	var menu_open := hud_modal_overlay != null and hud_modal_overlay.is_blocking()
 	var scenario_open := scenario_overlay != null and scenario_overlay.is_blocking()
-	audio_player.stream_paused = audio_muted or paused or menu_open or scenario_open or launcher_suspended
+	audio_player.stream_paused = audio_muted or paused or menu_open or scenario_open or launcher_suspended or prepared_load_bootstrap
 
 
 func toggle_audio() -> void:
@@ -984,7 +994,7 @@ func center_initial_view(recenter: bool = true) -> void:
 		scenario_overlay.position = Vector2.ZERO
 		scenario_overlay.size = size
 	if network_chat_input != null:
-		network_chat_input.position = Vector2(16, size.y - hud_bottom_height() - 40)
+		_layout_network_chat(size)
 	var focus := Vector2(size.x * 0.5, (size.y - hud_bottom_height() + hud_top_height()) * 0.48)
 	if not recenter and viewport_focus != Vector2.ZERO:
 		view_offset += focus - viewport_focus
@@ -1002,13 +1012,12 @@ func center_initial_view(recenter: bool = true) -> void:
 	_sync_terrain_canvas()
 	queue_redraw()
 
-func reset_game() -> void:
+func reset_game(startup_progress: Callable = Callable()) -> void:
 	_drain_manual_saves()
 	last_manual_save_result = {}
 	save_notice = {}
 	_clear_world_drawables()
-	initial_environment_generation += 1
-	initial_environment_preparing = false
+	_cancel_initial_environment()
 	join_simulation_owner()
 	render_terrain_view = null
 	owner_delta = 0.0
@@ -1028,7 +1037,14 @@ func reset_game() -> void:
 	var bootstrap: Dictionary = MatchBootstrap.apply(simulation_world, match_definition, map_definition)
 	_graphics_diagnostic("match_bootstrapped")
 	resource_catalog.unit_presentations.shutdown_loading()
-	resource_catalog.prewarm_match_entities(simulation_world.get_units(), simulation_world.get_buildings(), simulation_world.get_resources(), environment_presentation_field.static_items + environment_presentation_field.ambient_items)
+	var scenery: Array = environment_presentation_field.static_items + environment_presentation_field.ambient_items
+	if startup_progress.is_valid():
+		var graphics_progress := func(value: float, stage: String): startup_progress.call(0.16 + value * 0.46, stage)
+		await resource_catalog.prewarm_match_entities_async(simulation_world.get_units(), simulation_world.get_buildings(), get_tree(), graphics_progress, simulation_world.get_resources(), scenery)
+		startup_progress.call(0.62, "Подготовка навигации и обзора")
+		await get_tree().process_frame
+	else:
+		resource_catalog.prewarm_match_entities(simulation_world.get_units(), simulation_world.get_buildings(), simulation_world.get_resources(), scenery)
 	_graphics_diagnostic("entity_graphics_ready")
 	game_controller.reset_timing()
 	game_controller.start_recording(map_seed, false)
@@ -1103,16 +1119,25 @@ func _initial_presentation_preparing() -> bool:
 	return initial_environment_preparing or (terrain_canvas != null and terrain_canvas.is_scene_preparing())
 
 func _prepare_initial_environment() -> void:
-	initial_environment_generation += 1
-	var generation := initial_environment_generation
 	initial_environment_preparing = render_world != null and render_world.environment_record_archive_enabled
 	initial_environment_progress = 0.0
 	if not initial_environment_preparing: return
 	var progress := func(value: float): initial_environment_progress = value
-	await render_world.prewarm_environment_records_async(environment_presentation_field.static_items, Callable(self, "world_to_screen"), Callable(self, "render_item_frame_info"), view_zoom, get_tree(), progress)
-	if generation == initial_environment_generation:
-		initial_environment_preparing = false
-		queue_redraw()
+	get_tree().process_frame.connect(_resume_initial_environment)
+	await render_world.prewarm_environment_records_async(environment_presentation_field.static_items, Callable(self, "world_to_screen"), Callable(self, "render_item_frame_info"), view_zoom, initial_environment_frame, progress)
+	get_tree().process_frame.disconnect(_resume_initial_environment)
+	initial_environment_preparing = false
+	queue_redraw()
+
+func _resume_initial_environment() -> void:
+	initial_environment_frame.emit()
+
+func _cancel_initial_environment() -> void:
+	if initial_environment_preparing:
+		# Invalidate and wake the suspended slice while its scene and renderer
+		# are alive. A later SceneTree frame can then start a different match.
+		render_world.clear_environment_record_archive()
+		initial_environment_frame.emit()
 
 func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dictionary:
 	join_simulation_owner()
@@ -1410,20 +1435,25 @@ func _start_network_match() -> void:
 			return
 	participants.sort()
 	network_session = LockstepSession.new()
-	var error: String = network_session.configure(game_controller, match_definition, map_seed, participants, local_player_team)
+	var threaded_hashes := bool(ProjectSettings.get_setting("ror_threading/enabled", true)) and "--ror-sequential" not in OS.get_cmdline_user_args() and "--sync-network-hashes" not in OS.get_cmdline_user_args()
+	var error: String = network_session.configure(game_controller, match_definition, map_seed, participants, local_player_team, 40, threaded_hashes)
 	if not error.is_empty():
 		network_session = null
 		game_message = "Сетевой матч не создан: %s" % error
 		game_controller.set_paused(true)
 		return
 	game_controller.set_before_fixed_tick(Callable())
-	network_relay = LockstepTcpRelay.new()
-	if network_role == "host":
-		error = network_relay.start_server(network_port, participants, participants[0], "0.0.0.0")
-	elif network_role == "join":
-		error = network_relay.connect_client(network_address, network_port)
-	else:
-		error = "network_role_invalid"
+	game_controller.yield_ready_tick_for_presentation = false
+	# The menu transfers its established connections after every player loads.
+	# Direct scene fixtures can still establish their own transport here.
+	if network_relay == null:
+		network_relay = LockstepTcpRelay.new()
+		if network_role == "host":
+			error = network_relay.start_server(network_port, participants, participants[0], "0.0.0.0")
+		elif network_role == "join":
+			error = network_relay.connect_client(network_address, network_port)
+		else:
+			error = "network_role_invalid"
 	if not error.is_empty():
 		network_session = null
 		network_relay = null
@@ -1446,6 +1476,7 @@ func command_context_allies() -> Array:
 
 func _queue_local_command(command) -> void:
 	if command == null: return
+	if network_session != null and network_session.phase != "running": return
 	if network_session == null and simulation_owner.pending:
 		if not local_command_inbox.enqueue(command):
 			game_message = "Очередь приказов заполнена"
@@ -1465,37 +1496,63 @@ func _register_local_feedback(command, accepted_message: String, sound_name: Str
 
 func _network_update(delta: float) -> void:
 	join_simulation_owner()
-	if network_relay == null or network_session.phase == "aborted":
+	if online_relay != null:
+		online_relay.poll()
+		if online_relay.phase == "failed":
+			_stop_network_match("relay_connect_failed")
+			return
+	if network_relay == null:
 		return
+	if network_session.phase == "aborted":
+		if not network_failure_announced: _stop_network_match(network_session.last_error)
+		return
+	var now := Time.get_ticks_msec()
+	if network_last_progress_msec == 0: network_last_progress_msec = now
 	for event in network_relay.poll_events():
 		match String(event.get("kind", "")):
 			"packet":
 				var packet: Dictionary = event["packet"]
+				if String(packet.get("kind", "")).begins_with("lobby_"): continue
 				var error: String = network_session.receive_packet(packet)
 				if not error.is_empty():
-					game_message = "Сетевой матч остановлен: %s" % error
-					message_time = 30.0
+					_stop_network_match(error)
+					return
 				elif String(packet.get("kind", "")) == "chat" and not network_session.chat_messages.is_empty():
 					var latest: Dictionary = network_session.chat_messages.back()
 					if latest == packet:
 						game_message = "[%d] %s" % [int(packet.get("sender_team", 0)), String(packet.get("text", ""))]
 						message_time = 5.0
 			"disconnected":
-				game_message = "Сетевой матч остановлен: %s" % network_session.peer_disconnected(int(event.get("team", -1)))
-				message_time = 30.0
+				_stop_network_match(network_session.peer_disconnected(int(event.get("team", -1))))
+				return
 			"transport_error":
-				game_message = "Сетевая ошибка: %s" % String(event.get("reason", ""))
-				message_time = 5.0
+				_stop_network_match(String(event.get("reason", "")))
+				return
 	if network_session.phase == "aborted":
 		return
+	var completed_hash: Dictionary = network_session.poll_hash_packet()
+	if network_session.phase == "aborted":
+		_stop_network_match(network_session.last_error)
+		return
+	if not completed_hash.is_empty() and not network_relay.send_packet(completed_hash).is_empty():
+		_stop_network_match("relay_send_failed")
+		return
+	var waiting_ms := now - network_last_progress_msec
+	if waiting_ms > (30000 if network_session.phase == "handshake" else 15000):
+		_stop_network_match("match_stalled")
+		return
+	if waiting_ms > 2000:
+		game_message = "Ожидание сетевых игроков… (%d с)" % (waiting_ms / 1000)
+		message_time = 2.0
 	network_hello_cooldown -= delta
 	if network_hello_cooldown <= 0.0:
 		if network_relay.send_packet(network_session.hello_packet()).is_empty():
 			network_hello_cooldown = 0.5
 	if network_session.phase != "running":
 		return
-	var next_tick := int(game_controller.tick_index) + 1
-	if network_frame_submitted_tick < next_tick:
+	var through_tick := int(game_controller.tick_index) + NETWORK_INPUT_LEAD_TICKS
+	while local_player_team > 0 and network_frame_submitted_tick < through_tick:
+		var next_tick := network_frame_submitted_tick + 1
 		var commands: Array = []
 		for command in pending_network_commands:
 			if int(command.tick) == next_tick:
@@ -1506,18 +1563,19 @@ func _network_update(delta: float) -> void:
 			network_sent_commands[next_tick] = commands
 			pending_network_commands = pending_network_commands.filter(func(command): return int(command.tick) > next_tick)
 		else:
-			network_session.abort_packet("transport_send_failed")
-			game_message = "Сетевой матч остановлен: transport_send_failed"
-			message_time = 30.0
+			_stop_network_match("relay_send_failed")
 			return
 	network_accumulator = minf(0.25, network_accumulator + delta)
 	if network_accumulator < game_controller.FIXED_STEP_SECONDS or not network_session.can_advance():
 		return
 	var step: Dictionary = network_session.advance_one()
 	if not bool(step.get("advanced", false)):
-		game_message = "Сетевой матч остановлен: %s" % String(step.get("reason", ""))
-		message_time = 30.0
+		_stop_network_match(String(step.get("reason", "")))
 		return
+	network_last_progress_msec = now
+	if game_message.begins_with("Ожидание сетевых игроков"):
+		game_message = "Игроки подключены. Матч начался."
+		message_time = 3.0
 	var applied_tick := int(step.get("tick", -1))
 	var original_commands: Array = network_sent_commands.get(applied_tick, [])
 	var sequence_ids: Array = step.get("local_sequence_ids", [])
@@ -1532,7 +1590,9 @@ func _network_update(delta: float) -> void:
 	network_sent_commands.erase(applied_tick)
 	network_accumulator -= game_controller.FIXED_STEP_SECONDS
 	if not step.get("hash_packet", {}).is_empty():
-		network_relay.send_packet(step["hash_packet"])
+		if not network_relay.send_packet(step["hash_packet"]).is_empty():
+			_stop_network_match("relay_send_failed")
+			return
 	sync_world_state(false)
 	process_presentation_events()
 	var battle_text: String = simulation_world.get_last_battle_message()
@@ -1541,15 +1601,40 @@ func _network_update(delta: float) -> void:
 		message_time = 2.0
 
 
+func _stop_network_match(reason: String) -> void:
+	if network_failure_announced: return
+	if online_relay != null: online_relay.stop()
+	network_failure_announced = true
+	if network_session != null:
+		var packet: Dictionary = network_session.abort_packet(reason)
+		if network_relay != null:
+			network_relay.send_packet(packet)
+			network_relay.close()
+	if reason.begins_with("peer_disconnected:") or reason.begins_with("peer_aborted:"):
+		game_message = "Игрок отключился. Сетевой матч остановлен. Вернуться в меню: F10."
+	elif reason.begins_with("desync:"):
+		game_message = "Состояния игры разошлись. Матч остановлен. Вернуться в меню: F10."
+	else:
+		game_message = LanLobbySession.error_message(reason)
+	message_time = 86400.0
+	pending_network_commands.clear()
+
+
 func _create_network_chat_input() -> void:
 	network_chat_input = LineEdit.new()
 	network_chat_input.placeholder_text = "Enter: союзный чат  /all: всем  /pop N: лимит хоста"
-	network_chat_input.size = Vector2(470, 32)
-	network_chat_input.position = Vector2(16, get_viewport_rect().size.y - hud_bottom_height() - 40)
+	network_chat_input.add_theme_font_size_override("font_size", 14)
+	_layout_network_chat(get_viewport_rect().size)
 	network_chat_input.visible = false
 	network_chat_input.text_submitted.connect(_submit_network_chat)
 	network_chat_input.gui_input.connect(_network_chat_gui_input)
 	add_child(network_chat_input)
+
+
+func _layout_network_chat(viewport_size: Vector2) -> void:
+	var area: Rect2 = InterfaceLayout.for_viewport(viewport_size)["command_notice"]
+	network_chat_input.position = area.position
+	network_chat_input.size = Vector2(minf(540, area.size.x), area.size.y)
 
 
 func _network_chat_gui_input(event: InputEvent) -> void:
@@ -1814,21 +1899,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if scenario_overlay != null and scenario_overlay.is_blocking():
 		return
 	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed and not event.alt_pressed and not event.shift_pressed:
-		if expedition_panel != null and expedition_panel.visible:
-			if event.keycode == KEY_F2:
-				expedition_panel.cycle_hero()
-				get_viewport().set_input_as_handled()
-				return
-			if not expedition_panel.hero.is_empty():
-				var shortcuts := {KEY_J:"inventory", KEY_E:"ability", KEY_F:"pickup", KEY_C:"balm"}
-				if shortcuts.has(event.keycode):
-					expedition_panel.trigger(shortcuts[event.keycode])
-					get_viewport().set_input_as_handled()
-					return
-				if event.keycode == KEY_ESCAPE and expedition_panel.inventory.visible:
-					expedition_panel.close_inventory()
-					get_viewport().set_input_as_handled()
-					return
+		if expedition_panel != null and expedition_panel.visible and expedition_panel.handle_shortcut(event.keycode):
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_ESCAPE:
 			if cancel_pending_targeting() or (hud_controls != null and hud_controls.build_menu_open and hud_controls.set_build_menu_open(false)):
 				get_viewport().set_input_as_handled()
@@ -2253,6 +2326,32 @@ func _poll_save_jobs() -> void:
 	for result in background_saves.poll():
 		_finish_manual_save(result)
 
+func initialize_generated_match_async(catalog: ResourceCatalog, progress: Callable) -> bool:
+	resource_catalog = catalog
+	var tree := get_tree()
+	var catalog_progress := func(value: float, stage: String): progress.call(value * 0.1, stage)
+	await catalog.configure_presentations_async(tree, catalog_progress)
+	progress.call(0.1, "Подготовка поселений и игрового мира")
+	await tree.process_frame
+	await _initialize_scene_from_catalog(false, progress)
+	if terrain_canvas == null or game_controller == null:
+		return false
+	while navigation_loading.is_loading():
+		# The launcher owns input and time. Advance setup work alone while this
+		# hidden scene has processing disabled.
+		terrain_canvas.poll_scene_preparation()
+		navigation_loading.poll(simulation_world)
+		var terrain := terrain_canvas.scene_preparation_fraction() if terrain_canvas.is_scene_preparing() else 1.0
+		var environment := initial_environment_progress if initial_environment_preparing else 1.0
+		var navigation := navigation_loading.progress_fraction()
+		var stage := "Подготовка ландшафта" if terrain < 1.0 else ("Подготовка объектов карты" if environment < 1.0 else "Подготовка путей и игроков")
+		progress.call(0.62 + 0.36 * (0.5 * terrain + 0.25 * environment + 0.25 * navigation), stage)
+		await tree.process_frame
+	progress.call(1.0, "Подготовка первого кадра")
+	await _draw_first_frame_behind_launcher()
+	return true
+
+
 func initialize_prepared_load_async(restored: Dictionary, progress: Callable) -> bool:
 	resource_catalog = restored["catalog"]
 	match_definition_override = restored["definition"]
@@ -2279,28 +2378,29 @@ func initialize_prepared_load_async(restored: Dictionary, progress: Callable) ->
 			for rows in published_render_scene.scene.get("resource_chunks", {}).values(): known_resources.append_array(rows)
 		await render_world.prewarm_resource_records_async(known_resources, Callable(self, "world_to_screen"), Callable(self, "render_item_frame_info"), view_zoom, tree, records_progress)
 		var decorations_progress := func(value: float): progress.call(0.97, "Подготовка декораций карты %d%%" % roundi(value * 100.0))
-		await render_world.prewarm_environment_records_async(environment_presentation_field.static_items, Callable(self, "world_to_screen"), Callable(self, "render_item_frame_info"), view_zoom, tree, decorations_progress)
+		await render_world.prewarm_environment_records_async(environment_presentation_field.static_items, Callable(self, "world_to_screen"), Callable(self, "render_item_frame_info"), view_zoom, tree.process_frame, decorations_progress)
 	while accepted and terrain_canvas.is_scene_preparing():
 		terrain_canvas.poll_scene_preparation()
 		progress.call(0.97 + terrain_canvas.scene_preparation_fraction()*0.02, "Подготовка ландшафта всей карты")
 		await tree.process_frame
-	if accepted and DisplayServer.get_name() != "headless":
+	if accepted:
 		progress.call(0.99, "Подготовка первого кадра")
-		await tree.process_frame
-		# Draw the restored, stopped scene once behind the launcher. This also
-		# prepares environment/building sprites, atlas pages, shore geometry and
-		# HUD resources that are only materialized by the real draw callbacks.
-		# Keep processing disabled: preparing a frame must not advance the match.
-		var loading_z := z_index
-		z_index = -4096
-		show()
-		queue_redraw()
-		await tree.process_frame
-		await RenderingServer.frame_post_draw
-		hide()
-		z_index = loading_z
+		await _draw_first_frame_behind_launcher()
 	progress.call(0.99, "Завершение загрузки")
 	return accepted
+
+
+func _draw_first_frame_behind_launcher() -> void:
+	if DisplayServer.get_name() == "headless": return
+	await get_tree().process_frame
+	var loading_z := z_index
+	z_index = RenderingServer.CANVAS_ITEM_Z_MIN
+	show()
+	queue_redraw()
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	hide()
+	z_index = loading_z
 
 
 func load_game_from_path(path: String, inspected: Dictionary = {}) -> bool:
@@ -2358,8 +2458,7 @@ func _apply_restored_game(restored: Dictionary, prepared: bool = false) -> bool:
 		environment_items.append_array(restored_map.get("cliff_obstructions", []))
 		environment_presentation_field.configure(environment_items)
 	cached_environment_items.clear()
-	initial_environment_generation += 1
-	initial_environment_preparing = false
+	_cancel_initial_environment()
 	if render_world != null: render_world.clear_environment_record_archive()
 	cached_environment_bounds = Rect2()
 	scenario_overlay.configure(match_definition, resource_catalog.localization, resource_catalog.object_catalog_data)
@@ -2865,13 +2964,15 @@ func refresh_hud_model() -> void:
 	var field_state: Dictionary = presentation_snapshot.get("player_state", {})
 	if expedition_panel == null and hud_controls != null and field_state.get("field_service_enabled", false):
 		expedition_panel = ExpeditionPanel.new()
-		expedition_panel.configure(hud_controls, resource_catalog.interface_icons)
+		expedition_panel.configure(hud_controls, top_bar_controls)
 		add_child(expedition_panel)
 		move_child(expedition_panel, hud_controls.get_index() + 1)
 		expedition_panel.hero_requested.connect(_select_expedition_hero)
+		expedition_panel.locate_requested.connect(func(pos: Vector2):
+			center_view_on_world(pos)
+			queue_redraw())
 		expedition_panel.action_requested.connect(_order_expedition_hero)
 	if expedition_panel != null:
-		expedition_panel.position = Vector2(8, hud_top_height() + 5)
 		var blocked := local_spectator or battle_over or (hud_modal_overlay != null and hud_modal_overlay.is_blocking()) or (scenario_overlay != null and scenario_overlay.is_blocking())
 		expedition_panel.refresh(field_state, player_control_state.selected_ids(), int(presentation_snapshot.get("tick", 0)), blocked)
 	var update: Dictionary = hud_view_model.build_update(presentation_snapshot, player_control_state.selected_ids(), formation, cached_hud_signature, "ru")
@@ -3029,11 +3130,13 @@ func _select_expedition_hero(id: int, carrier: int, pos: Vector2) -> void:
 	queue_redraw()
 
 func _order_expedition_hero(id: int, action: String, details: Dictionary) -> void:
-	if battle_over or local_spectator or not player_control_state.is_selected(id): return
+	if battle_over or local_spectator or expedition_panel == null or not expedition_panel.visible: return
+	var officer := expedition_panel.find_hero(id)
+	if officer.is_empty() or officer.team != local_player_team or officer.carrier >= 0: return
 	join_simulation_owner()
 	var command := RoRCommands.ServiceCommand.new(next_local_command_tick(), [id], action, "", details)
 	var labels := {"pickup":"Подобрать трофей", "balm":"Бальзам применён", "drop":"Предмет выложен", "activate":"Снаряжение обновлено"}
-	var role := String(expedition_panel.hero.get("role", ""))
+	var role := String(officer.role)
 	var message := String(Expedition.ABILITIES.get(role, "")) if action == "ability" else String(labels.get(action, ""))
 	enqueue_with_feedback(command, message, "", null)
 
@@ -3196,6 +3299,10 @@ func resume_from_launcher() -> void:
 	queue_redraw()
 
 func _exit_tree() -> void:
+	if online_relay != null: online_relay.stop()
+	if network_session != null:
+		network_session.shutdown_hashing()
+	_cancel_initial_environment()
 	_drain_manual_saves()
 	autosave.shutdown()
 	PickingService.SelectionResolver.clear_hit_images()
@@ -3947,10 +4054,13 @@ func draw_hud() -> void:
 	var layout := InterfaceLayout.for_viewport(viewport_size)
 	draw_source_hud_shell(layout)
 	draw_minimap(layout["minimap"])
-	if message_time > 0.0:
-		var message_rect := Rect2(0, viewport_size.y - hud_bottom_height() - 18, viewport_size.x, 18)
-		draw_rect(message_rect, Color(0, 0, 0, 0.92))
-		draw_string(font, message_rect.position + Vector2(5, 13), game_message, HORIZONTAL_ALIGNMENT_LEFT, message_rect.size.x - 10, 10, Color.WHITE)
+	if message_time > 0.0 and not game_message.is_empty() and (network_chat_input == null or not network_chat_input.visible):
+		var area: Rect2 = layout["command_notice"]
+		if save_progress_indicator == null or not save_progress_indicator.is_visible_in_tree():
+			area.size.x = viewport_size.x - 8
+		area.size.x = minf(area.size.x, font.get_string_size(game_message, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + 16)
+		draw_rect(area, Color("211c18ed"))
+		draw_string(font, area.position + Vector2(8, 17), game_message, HORIZONTAL_ALIGNMENT_LEFT, area.size.x - 16, 14, Color.WHITE)
 
 
 func draw_source_hud_shell(layout: Dictionary) -> void:

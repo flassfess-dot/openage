@@ -60,10 +60,14 @@ func release() -> void:
 # These are the only seed values referenced by materialize(). Sending previous
 # actor orders, fog and AI projections would serialize them twice on loading.
 static func base_state(checkpoint: Dictionary) -> Dictionary:
+	# Keep one self-contained compressed copy of the loading landscape. Reuse
+	# it in each archive with the journal's exact resource roster and edits.
+	var landscape := var_to_bytes([checkpoint["map_definition"], checkpoint["world"]["resource_nodes"]])
 	return {
-		"match_definition":checkpoint["match_definition"], "map_definition":checkpoint["map_definition"],
+		"match_definition":checkpoint["match_definition"],
+		"landscape_v1":{"size":landscape.size(), "compressed":landscape.compress(FileAccess.COMPRESSION_ZSTD)},
 		"grid":checkpoint["grid"], "knowledge":checkpoint["knowledge"],
-		"world":{"resource_nodes":checkpoint["world"]["resource_nodes"], "map_terrain_ids":checkpoint["world"]["map_terrain_ids"]},
+		"world":{"map_terrain_ids":checkpoint["world"]["map_terrain_ids"]},
 		"systems":{"terrain_elevation":checkpoint["systems"]["terrain_elevation"]},
 		"remembered_resources":checkpoint["observation_memory"]["resources"],
 	}
@@ -206,11 +210,6 @@ static func _grid_patch(grid, record: Dictionary, seed: Array) -> Dictionary:
 		fields[name] = update
 	return {"meta":metadata.duplicate(true), "fields":fields}
 
-static func index_resources(seed: Dictionary) -> Dictionary:
-	var index := {}
-	for row in seed["world"]["resource_nodes"]: index[int(row["id"])] = row
-	return index
-
 # Observer memory is maintained in ascending resource-ID order, including
 # removal and rediscovery. Most explored rows remain in the loading seed.
 static func _restore_resource_memory(baseline: Array, changes: Dictionary) -> Array:
@@ -236,24 +235,15 @@ static func _restore_resource_memory(baseline: Array, changes: Dictionary) -> Ar
 		cursor += 1
 	return rows
 
-# File worker only. Preserve the existing checkpoint and archive schemas.
-static func materialize(seed: Dictionary, resource_index: Dictionary, patch: Dictionary) -> Dictionary:
+# The file worker assembles a complete archive from the seed and one tick.
+static func materialize(seed: Dictionary, patch: Dictionary) -> Dictionary:
 	var view: Dictionary = patch["view"]
 	for team in patch.get("changed_memories", {}):
 		if not seed.get("remembered_resources", {}).has(team): return {}
 		view["observation_memory"]["resources"][team] = _restore_resource_memory(seed["remembered_resources"][team], patch["changed_memories"][team])
 	var state: Dictionary = view["world"]
-	var resources: Dictionary = patch["resources"]
-	var changed: Dictionary = resources["changed"]
-	var rows: Array = seed["world"]["resource_nodes"].duplicate(false)
-	var ids: PackedInt64Array = resources["ids"]
-	rows.resize(ids.size())
-	for index in range(ids.size()):
-		var id := ids[index]
-		var row: Variant = changed.get(id, resource_index.get(id))
-		if not row is Dictionary or int(row.get("id", -1)) != id: return {}
-		rows[index] = row
-	state["resource_nodes"] = rows
+	state["resource_nodes"] = patch["resources"]
+	view["landscape_v1"] = seed["landscape_v1"]
 	if state["map_terrain_ids"] == null: state["map_terrain_ids"] = seed["world"]["map_terrain_ids"]
 	if view["systems"]["terrain_elevation"] == null: view["systems"]["terrain_elevation"] = seed["systems"]["terrain_elevation"]
 	for team in patch["grids"]:
@@ -285,6 +275,5 @@ static func materialize(seed: Dictionary, resource_index: Dictionary, patch: Dic
 				result[name] = current
 		if team == -1: view["grid"] = result
 		else: view["knowledge"][team]["grid"] = result
-	view["map_definition"] = seed["map_definition"]
 	view["match_definition"] = seed["match_definition"]
 	return view

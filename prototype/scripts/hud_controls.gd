@@ -6,6 +6,7 @@ const InterfaceLayout := preload("res://scripts/interface_layout.gd")
 const StatusPanel := preload("res://scripts/hud_status_panel.gd")
 const Typography := preload("res://scripts/hud_typography.gd")
 const CommandButton := preload("res://scripts/hud_command_button.gd")
+const MinimapButton := preload("res://scripts/hud_minimap_button.gd")
 const MinimapScores := preload("res://scripts/hud_minimap_scores.gd")
 
 signal building_selected(building_id: int)
@@ -131,23 +132,11 @@ func build_controls() -> void:
 
 
 func build_minimap_controls() -> void:
-	idle_worker_button = CommandButton.new()
-	idle_worker_button.text = "Zz"
-	idle_worker_button.tooltip_text = "Следующий свободный крестьянин или рыбацкая лодка (I)"
-	idle_worker_button.focus_mode = Control.FOCUS_NONE
-	idle_worker_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	idle_worker_button.expand_icon = true
-	apply_button_theme(idle_worker_button)
+	idle_worker_button = MinimapButton.new(MinimapButton.Emblem.IDLE, "Свободный работник", "Следующий свободный крестьянин или рыбацкая лодка (I)")
 	idle_worker_button.pressed.connect(func(): idle_worker_requested.emit())
 	add_child(idle_worker_button)
-	score_button = CommandButton.new()
-	score_button.text = "123"
-	score_button.tooltip_text = "Показать очки игроков"
+	score_button = MinimapButton.new(MinimapButton.Emblem.SCORES, "Очки игроков", "Показать очки игроков")
 	score_button.toggle_mode = true
-	score_button.focus_mode = Control.FOCUS_NONE
-	score_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	apply_button_theme(score_button)
-	score_button.add_theme_font_override("font", Typography.title_font())
 	score_button.toggled.connect(func(open: bool):
 		score_panel.visible = open
 		score_button.tooltip_text = "Скрыть очки игроков" if open else "Показать очки игроков"
@@ -234,22 +223,13 @@ func configure_interface_skin(skin, style_index: int = 0) -> void:
 	command_styles = source_command_styles(backplate)
 	for button_value in formation_buttons.values() + train_buttons + [previous_commands_button, next_commands_button]:
 		apply_source_command_theme(button_value)
-	if backplate != null:
-		var idle_modulations := {
-			"normal": Color.WHITE,
-			"hover": Color(1.08, 1.08, 1.08),
-			"pressed": Color(0.78, 0.78, 0.78),
-			"disabled": Color(0.48, 0.48, 0.48),
-		}
-		for button in [idle_worker_button, score_button]:
-			for state in idle_modulations:
-				button.add_theme_stylebox_override(state, texture_style(backplate, idle_modulations[state], 3))
-			button.add_theme_stylebox_override("focus", command_styles["focus"])
-			button.add_theme_stylebox_override("hover_pressed", command_styles["pressed"])
 
 
 func set_layout(layout: Dictionary) -> void:
 	current_layout = layout.duplicate(true)
+	if not current_layout.has("minimap_buttons") or not current_layout.has("notice_strip"):
+		var defaults := InterfaceLayout.for_viewport(size)
+		current_layout.merge({"minimap_buttons": InterfaceLayout.minimap_buttons(current_layout.get("minimap_plane", defaults.minimap_plane)), "notice_strip": defaults.notice_strip})
 	layout_controls()
 
 func set_state(formation_name: String, can_train: bool) -> void:
@@ -268,9 +248,6 @@ func set_view_model(model: Dictionary) -> void:
 	current_model = model
 	update_scores(model)
 	idle_worker_button.disabled = bool(model.get("battle_over", false)) or bool(model.get("spectator", false))
-	if icon_registry != null:
-		idle_worker_button.icon = icon_registry.texture("unit", int(model.get("idle_worker_icon_id", -1)), int(model.get("icon_team", 1)))
-		idle_worker_button.text = "" if idle_worker_button.icon != null else "Zz"
 	status_panel.set_view_model(model)
 	var selection: Dictionary = model.get("selection", {})
 	var leader: Dictionary = selection.get("leader", {})
@@ -387,18 +364,13 @@ func layout_controls() -> void:
 	if status_panel != null:
 		status_panel.size = size
 		status_panel.set_layout(current_layout if current_layout.has("production") else {})
-	var minimap_plane: Rect2 = current_layout.get("minimap_plane", current_layout.get("minimap", Rect2(size.x - 232, size.y - HUD_HEIGHT, 232, HUD_HEIGHT)))
-	var minimap_scale := float(current_layout.get("minimap_scale", 1.0))
-	var edge := floorf(36 * minimap_scale)
-	var inset := ceilf(3 * minimap_scale)
-	idle_worker_button.add_theme_constant_override("icon_max_width", maxi(12, int(edge) - 6))
-	score_button.add_theme_font_size_override("font_size", maxi(9, roundi(14 * minimap_scale)))
-	idle_worker_button.size = Vector2.ONE * edge
-	score_button.size = Vector2.ONE * edge
-	idle_worker_button.position = Vector2(minimap_plane.position.x + inset, minimap_plane.end.y - edge - inset)
-	score_button.position = minimap_plane.end - score_button.size - Vector2.ONE * inset
+	var slots: Dictionary = current_layout.minimap_buttons
+	idle_worker_button.position = slots.idle.position
+	idle_worker_button.size = slots.idle.size
+	score_button.position = slots.scores.position
+	score_button.size = slots.scores.size
 	if score_panel.visible:
-		score_panel.fit_above(current_layout.get("bottom", Rect2(0, size.y - HUD_HEIGHT, size.x, HUD_HEIGHT)))
+		score_panel.fit_above(current_layout["notice_strip"])
 	var commands: Array[Button] = []
 	for index in range(train_buttons.size()):
 		var button := train_buttons[index]
@@ -654,7 +626,7 @@ func update_dynamic_model(model: Dictionary) -> void:
 func update_scores(model: Dictionary) -> void:
 	if score_panel.visible:
 		score_panel.set_players(model.get("score_players", []))
-		score_panel.fit_above(current_layout.get("bottom", Rect2(0, size.y - HUD_HEIGHT, size.x, HUD_HEIGHT)))
+		score_panel.fit_above(current_layout["notice_strip"])
 
 
 func training_batch_size(command: Dictionary, multiple: bool) -> int:

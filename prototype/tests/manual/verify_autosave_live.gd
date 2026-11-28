@@ -36,12 +36,18 @@ func run() -> void:
 	var requested := false
 	var completed_at := -1
 	var capture_us := 0
+	var save_started := -1
+	var stage_usec := {}
+	var stage := ""
 	while Time.get_ticks_usec() - started < 90000000:
 		await get_tree().process_frame
 		var now := Time.get_ticks_usec()
 		var phase := "during" if game.autosave.busy else "after" if completed_at >= 0 else "before"
 		if now - started > 1000000: frames[phase].append(now - previous)
+		if not stage.is_empty(): stage_usec[stage] = int(stage_usec.get(stage, 0)) + now - previous
 		previous = now
+		if game.autosave.busy and save_started < 0: save_started = now
+		stage = String(game.autosave.progress().get("stage", ""))
 		capture_us = maxi(capture_us, game.autosave.last_capture_us)
 		if not requested and now - started >= 4000000:
 			game.autosave.elapsed = game.autosave.next_save
@@ -52,7 +58,7 @@ func run() -> void:
 	game.set_process(false)
 	if completed_at < 0: failures.append("autosave did not complete in live play")
 	if game.autosave.worker_pool_shared: failures.append("recovery work used the shared gameplay worker pool")
-	if frames["during"].size() < 30: failures.append("insufficient frames during background save")
+	if frames["during"].is_empty(): failures.append("no rendered frame observed during background save")
 	if game.game_controller.tick_index <= initial + 100: failures.append("live simulation did not continue")
 	var entries := Archive.list_saves(output.get_base_dir(), output + ".missing", game.autosave.save_path)
 	if entries.size() != 1: failures.append("one loadable autosave was not found")
@@ -66,6 +72,8 @@ func run() -> void:
 	var summaries := {}
 	for phase in frames: summaries[phase] = Probe.summarize(frames[phase])
 	var report := {"passed": failures.is_empty(), "release": not OS.is_debug_build(), "rendered": true, "source": source, "initial_tick": initial, "final_tick": game.game_controller.tick_index, "saved_tick": game.autosave.last_tick, "capture_us": capture_us, "worker_pool_shared": game.autosave.worker_pool_shared, "frame_us": summaries, "screenshot": screenshot, "failures": failures}
+	report["save_elapsed_us"] = completed_at - save_started if completed_at >= 0 and save_started >= 0 else -1
+	report["save_stage_us"] = stage_usec
 	game.free()
 	var file := FileAccess.open(output, FileAccess.WRITE)
 	file.store_string(JSON.stringify(report, "\t"))

@@ -7,16 +7,19 @@ const Catalog := preload("res://scripts/resource_catalog.gd")
 const GateCatalog := preload("res://scripts/gate_catalog.gd")
 const Presentation := preload("res://scripts/gate_presentation.gd")
 const CIVILIZATIONS := [1, 2, 3, 10, 13]
+const ICON_SIZE := 50
+const SAMPLE_SCALE := 2
 
 class Thumbnail extends Node2D:
 	var parts: Array = []
 	var terrain: Array = []
-	var scale_factor := 0.43
+	var scale_factor := 0.46
 	var origin := Vector2(32, 32)
 
 	func _draw() -> void:
 		for tile in terrain:
-			draw_texture_rect(tile.texture, tile.rect, false)
+			# Keep the shape of the leaves and the owner-coloured pier legible at HUD scale.
+			draw_texture_rect(tile.texture, tile.rect, false, Color(0.78, 0.73, 0.66))
 		for part in parts:
 			if part.has("gate_polygon"):
 				draw_set_transform(origin, 0, Vector2.ONE * scale_factor)
@@ -37,11 +40,12 @@ func run() -> void:
 	var catalog := Catalog.new()
 	catalog.load()
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i(50, 50)
+	viewport.size = Vector2i.ONE * ICON_SIZE * SAMPLE_SCALE
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	viewport.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
 	root.add_child(viewport)
 	var canvas := Thumbnail.new()
+	canvas.scale = Vector2.ONE * SAMPLE_SCALE
 	viewport.add_child(canvas)
 	var directory := "res://assets/ui/gates"
 	for argument in OS.get_cmdline_user_args():
@@ -67,18 +71,18 @@ func run() -> void:
 			for point in leaf: center += point
 			center /= leaf.size()
 			# Center the opening, retaining the close, cropped masonry at the edges.
-			canvas.origin = Vector2(25, 30) - (center + Vector2(18, 9)) * canvas.scale_factor
+			canvas.origin = Vector2(24, 29) - (center + Vector2(15, 8)) * canvas.scale_factor
 			canvas.terrain.clear()
 			for y in range(-6, 7):
 				for x in range(-6, 7):
-					var terrain_name := "sand" if x + y < 1 else "grass"
-					var texture: Texture2D = catalog.terrain_all_textures[terrain_name][posmod(x * 3 + y * 5, 8)]
+					var texture: Texture2D = catalog.terrain_all_textures["sand"][posmod(x * 3 + y * 5, 8)]
 					var point := Vector2(25, 31) + Presentation.project(Vector2(x, y)) * canvas.scale_factor - Vector2(32, 16) * canvas.scale_factor
 					canvas.terrain.append({"texture": texture, "rect": Rect2(point, Vector2(65, 33) * canvas.scale_factor)})
 			canvas.queue_redraw()
 			await process_frame
 			await RenderingServer.frame_post_draw
 			var image := viewport.get_texture().get_image()
+			image.resize(ICON_SIZE, ICON_SIZE, Image.INTERPOLATE_LANCZOS)
 			var path := "%s/%s-p%d.png" % [directory, GateCatalog.ICON_VARIANTS[icon_id], player]
 			if image.save_png(path) != OK:
 				push_error("Could not save " + path)
