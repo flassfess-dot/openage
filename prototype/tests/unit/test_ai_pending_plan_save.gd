@@ -1,6 +1,7 @@
 extends SceneTree
 const Queue := preload("res://scripts/ai_decision_queue.gd")
 const Task := preload("res://scripts/ai_planning_task.gd")
+const Data := preload("res://scripts/isolated_task_data.gd")
 const Coordinator := preload("res://scripts/isolated_task_coordinator.gd")
 const Ai := preload("res://scripts/ai_player.gd")
 const Replay := preload("res://scripts/replay_system.gd")
@@ -18,9 +19,10 @@ func _initialize() -> void:
 	coordinator.enabled = false
 	var queue := Queue.new()
 	queue.begin([ai], 2, 10, Callable(self, "capture"))
+	queue.records[0]["input"] = Data.seal(capture(ai, 10))
+	var saved := queue.canonical_state()
 	queue.poll(coordinator, 2, 1)
 	var expected: Dictionary = queue.records[0]["output"]
-	var saved := queue.canonical_state()
 	var codec := Replay.new()
 	var world := World.new(Vector2i(12, 12))
 	var controller := Controller.new(world)
@@ -47,6 +49,10 @@ func _initialize() -> void:
 	check(restored.records[0]["output"] == expected, "recalculation after loading preserves commands and AI state")
 	check(restored.gate(status, 6)["ready"] and not restored.gate(status, 6)["planned"], "loading does not apply pending commands early")
 	check(restored.gate(status, 10)["ready"], "loading retains the original deadline")
+	var completed := Queue.new()
+	check(completed.restore_state(queue.canonical_state(), [saved_ai], 5, Callable(self, "capture")), "a finished proposal can be saved without its observation")
+	if completed.active:
+		check(completed.records[0]["output"] == expected, "compact saves retain the already computed proposal")
 	var invalid := saved.duplicate(true)
 	invalid["records"][0]["input"] = Marshalls.raw_to_base64(var_to_bytes({"tick": 11, "definition": {"team": 2}, "state": ai.canonical_state(), "snapshot": {}}))
 	check(not Queue.new().restore_state(invalid, [ai], 5, Callable(self, "capture")), "a payload with a different target tick is rejected")
@@ -59,6 +65,19 @@ func _initialize() -> void:
 	check(Queue.new().restore_state(uncaptured.canonical_state(), [ai], 2, Callable(self, "capture")), "save during bounded capture can resume at its frozen boundary")
 	check(not Queue.new().restore_state(uncaptured.canonical_state(), [ai], 5, Callable(self, "capture")), "missing older facts cannot be silently rebuilt from a newer world")
 	check(Queue.new().restore_state({}, [ai], 5, Callable(self, "capture")), "a current save without a pending queue remains valid")
+	var large_queue := Queue.new()
+	large_queue.begin([ai], 2, 10, Callable(self, "capture"))
+	var fog := PackedByteArray()
+	fog.resize(65 * 1024 * 1024)
+	fog[0] = 2
+	fog[fog.size() - 1] = 1
+	large_queue.records[0]["input"] = Task.capture(ai, {"tick": 2, "observer_team": ai.team, "fog_cells": fog}, 10)
+	var large_state := large_queue.canonical_state()
+	var large_restored := Queue.new()
+	check(large_restored.restore_state(large_state, [ai], 5, Callable(self, "capture")), "compressed observations above 64 MiB can be restored")
+	if large_restored.active:
+		var restored_fog: PackedByteArray = large_restored.records[0]["input"]["snapshot"]["fog_cells"]
+		check(restored_fog == fog and large_restored.apply_tick == 10, "large observations preserve all data and the pending deadline")
 	queue.cancel(coordinator)
 	restored.cancel(coordinator)
 	coordinator.shutdown()

@@ -7,7 +7,8 @@ const Data := preload("res://scripts/isolated_task_data.gd")
 const PlanningTask := preload("res://scripts/ai_planning_task.gd")
 const LOOKAHEAD_TICKS := 8
 const STATE_VERSION := 4
-const MAX_INPUT_BYTES := 64 * 1024 * 1024
+# Observations on large maps can exceed 100 MiB before save compression.
+const MAX_INPUT_BYTES := 256 * 1024 * 1024
 const PREPARATION_BUDGET_USEC := 7000
 
 var records: Array = []
