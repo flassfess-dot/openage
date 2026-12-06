@@ -158,7 +158,14 @@ func inspect_preview() -> void:
 	for index in range(scene.profiles.size()):
 		if scene.profiles[index]["id"] == "mediterranean": scene.profile_choice.select(index)
 	scene.generate_map()
-	await process_frame
+	var deadline := Time.get_ticks_msec() + 30000
+	while scene.preparing_terrain and Time.get_ticks_msec() < deadline:
+		await process_frame
+		scene._process(0.0)
+	if scene.preparing_terrain:
+		check(false, "preview terrain must finish before checking its population label")
+		scene.free()
+		return
 	var items: Array = scene.objects.filter(func(item): return item.has("animated_resource"))
 	var expected: Dictionary = scene.generated["map_data"]["marine_resources"]
 	check(items.size() == expected["shore_fish"] + expected["deep_fish"] + expected["whale"], "preview includes all generated marine resources")

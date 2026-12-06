@@ -42,7 +42,7 @@ static func capture(bounds: Rect2i, seed: int, provider: Callable, elevation, pa
 	var frames: PackedInt32Array = captured["frames"]
 	var river := PackedFloat32Array()
 	if not elevation.river_shape.is_empty():
-		river.append_array(PackedFloat32Array([slots[0],slots[elevation.bank_silt],slots[1],slots[4],slots[elevation.ford_gravel],slots[22]]))
+		river.append_array(PackedFloat32Array([slots[0], slots[elevation.bank_silt], slots[1], slots[4], slots[elevation.ford_gravel], slots[22], slots[15]]))
 		var field_samples := PackedFloat32Array()
 		if capture_kernel != null and capture_kernel.has_method("capture_river_samples"):
 			field_samples = capture_kernel.capture_river_samples(bounds, elevation.river_shape)

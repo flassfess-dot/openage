@@ -183,7 +183,7 @@ Dictionary RoRTerrainKernel::build_mesh(const Rect2i &bounds, const PackedInt32A
     for (int64_t i = 0; i < materials.size(); ++i) if (!std::isfinite(material_data[i])) return result;
     const int river_width = width * 2 + 1, river_height = height * 2 + 1;
     const bool has_river = !river.is_empty();
-    const int river_header = 6;
+    const int river_header = 7;
     if (has_river && river.size() != river_header + int64_t(river_width) * river_height * 4) return result;
     const float *river_data = river.ptr();
     if (has_river) {
@@ -264,23 +264,38 @@ Dictionary RoRTerrainKernel::build_mesh(const Rect2i &bounds, const PackedInt32A
         if (has_river) {
             const auto field = river_at(point);
             if (field[1] > 0.0) {
-                double land = 0.0;
-                for (int i=0;i<weights.count;++i) if(!water(weights.ids[i])) land+=weights.values[i];
+                double land = 0.0, original_water = 0.0, ford_water = 0.0;
+                for (int i = 0; i < weights.count; ++i) {
+                    if (water(weights.ids[i])) {
+                        original_water += weights.values[i];
+                        if (weights.ids[i] == int(river_data[3])) ford_water = weights.values[i];
+                    } else {
+                        land += weights.values[i];
+                    }
+                }
+                const double ford_fraction = ford_water / std::max(original_water, 0.000001);
                 const double influence=field[1];
                 const double wet=smooth(-0.08,0.10,field[0])*smooth(-0.035,0.10,field[2]);
                 const double target_land=land+(1.0-wet-land)*influence,target_water=1.0-target_land;
+                const double river_water = target_water * influence;
+                const double retained_water = target_water - river_water;
                 const double exposed=target_land*influence*smooth(-0.8,0.1,field[0]);
                 const double edge=target_land*influence*(1.0-smooth(0.15,0.8,-field[0]))*0.65;
                 const double bed_land=std::max(exposed,edge),gravel=std::clamp(field[3],0.0,1.0);
-                for(int i=0;i<weights.count;++i)weights.values[i]*= !water(weights.ids[i])&&land>0?(target_land-bed_land)/land:0;
+                const double land_scale = land > 0.0 ? (target_land - bed_land) / land : 0.0;
+                const double water_scale = original_water > 0.0 ? retained_water / original_water : 0.0;
+                for (int i = 0; i < weights.count; ++i) weights.values[i] *= water(weights.ids[i]) ? water_scale : land_scale;
                 if(land<=0)weights.add(int(river_data[0]),target_land-bed_land);
                 weights.add(int(river_data[1]),bed_land*(1.0-gravel));
                 weights.add(int(river_data[4]),bed_land*gravel);
-                const double shallow=target_water*influence*(1.0-smooth(0.10,0.95,field[2]))*0.85;
-                const double deep=target_water*influence*smooth(0.95,1.65,field[2])*0.55;
-                weights.add(int(river_data[2]),target_water-shallow-deep);
+                const double bed = river_water * (1.0 - smooth(0.10, 0.95, field[2])) * 0.85;
+                const double shallow = bed * ford_fraction;
+                const double deep = river_water * smooth(0.95, 1.65, field[2]) * 0.55;
+                const double ordinary = river_water - bed - deep + (original_water <= 0.0 ? retained_water : 0.0);
+                weights.add(int(river_data[2]), ordinary);
                 weights.add(int(river_data[3]),shallow);
                 weights.add(int(river_data[5]),deep);
+                weights.add(int(river_data[6]), bed - shallow);
             }
         }
         return weights;

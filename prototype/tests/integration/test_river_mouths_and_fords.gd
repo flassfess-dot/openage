@@ -11,6 +11,8 @@ const Controller := preload("res://scripts/game_controller.gd")
 const Commands := preload("res://scripts/commands.gd")
 const Terrain := preload("res://scripts/environment_terrain.gd")
 const Bootstrap := preload("res://scripts/match_bootstrap.gd")
+const Surface := preload("res://scripts/random_map_river_surface.gd")
+const Checkpoint := preload("res://scripts/game_checkpoint.gd")
 var failures: Array[String] = []
 
 func _initialize() -> void:
@@ -18,6 +20,7 @@ func _initialize() -> void:
 	catalog.load()
 	verify_mouths(catalog)
 	verify_crossings(catalog)
+	verify_shallow_tributary(catalog)
 	verify_materials(catalog)
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--generated-fixture="):
@@ -136,6 +139,69 @@ func verify_crossings(catalog) -> void:
 		for cell in Landscape.Decorations.footprint_cells(spec, int(item["source_frame"]), item["position"]):
 			check(terrain[cell.y * size.x + cell.x] in [1, 4, 22], "the whole sandy-islet graphic remains on water")
 	world.shutdown_derived_state()
+
+func verify_shallow_tributary(catalog) -> void:
+	var size := Vector2i(48, 48)
+	var terrain: Array[int] = []
+	terrain.resize(size.x * size.y)
+	var original := terrain.duplicate()
+	var types := PackedInt32Array()
+	var mask := PackedByteArray()
+	var mouths := PackedByteArray()
+	types.resize(terrain.size())
+	types.fill(-1)
+	mask.resize(terrain.size())
+	mouths.resize(terrain.size())
+	var ford_cells: Array[Vector2i] = []
+	for y in range(size.y):
+		for x in range(22, 27):
+			var index := y * size.x + x
+			var ford := y in [23, 24, 25]
+			mask[index] = 1
+			types[index] = 4 if ford else 1
+			if ford: ford_cells.append(Vector2i(x, y))
+	var points := PackedVector2Array()
+	var radii := PackedFloat32Array()
+	var bends := PackedFloat32Array()
+	for y in range(size.y * 2):
+		points.append(Vector2(24.5, y * 0.5))
+		radii.append(2.6)
+		bends.append(0.0)
+	var fords := [{"bank_a": Vector2(21.5, 24.5), "bank_b": Vector2(27.5, 24.5), "cells": ford_cells}]
+	var rivers := {"mask": mask, "terrain_types": types, "mouth_mask": mouths,
+		"channels": [{"points": points, "radii": radii, "bends": bends, "river_role": "tributary"}]}
+	rivers["surface"] = Surface.build(size, original, rivers, [], fords)
+	Surface.classify(size, rivers, [], fords)
+	Rivers.apply(terrain, rivers)
+	var middle := 12 * size.x + 24
+	var ford_index := 24 * size.x + 24
+	var coastal_index := 8 * size.x + 8
+	check(Surface.sample(rivers.surface, Vector2(24.5, 12.5)).z < 0.65 and terrain[middle] == 1, "shallow tributary water does not become an unmarked ford")
+	check(terrain[ford_index] == 4, "the surveyed ford still carries the amphibious terrain")
+	var ordinary := Surface.blend({1: 1.0}, Vector4(2.0, 1.0, 0.20, 0.0))
+	var crossing := Surface.blend({4: 1.0}, Vector4(2.0, 1.0, 0.20, 0.0))
+	check(ordinary[4] == 0.0 and ordinary[15] > 0.7 and crossing[4] > 0.7, "submerged banks and walkable fords use different materials")
+
+	# Recreate a pre-fix checkpoint with a unit caught in the unmarked river.
+	terrain[middle] = 4
+	terrain[coastal_index] = 4
+	rivers["terrain_types"][middle] = 4
+	var levels: Array = fields(size, terrain)["vertex_levels"]
+	var world = configured(catalog, size, terrain, levels)
+	var unit: Dictionary = world.add_unit(1, "clubman", Vector2(24.5, 12.5), false)
+	var controller := Controller.new(world)
+	var map := {"size": size, "terrain_ids": terrain, "vertex_levels": levels, "rivers": rivers, "fords": fords}
+	var data := Checkpoint.unpack(Checkpoint.pack(Checkpoint.capture(world, controller, {}, map)))
+	var changed := Checkpoint.repair_legacy_crossings(data)
+	check(changed.size() == 1 and changed.has(Vector2i(24, 12)), "only the false river crossing is migrated")
+	check(data.map_definition.terrain_ids[coastal_index] == 4 and data.map_definition.terrain_ids[ford_index] == 4, "coastal shallows and the surveyed ford survive the migration")
+	check(Checkpoint.repair_legacy_crossings(data).is_empty(), "reapplying the migration changes nothing")
+	check(Checkpoint.restore(data, world, controller, changed), "the repaired legacy checkpoint restores")
+	var restored: Dictionary = world.find_unit(unit.id)
+	check(restored.pos != unit.pos and world.navigation_grid.is_position_walkable_for(restored.pos, restored.footprint_radius, "land", 7), "a unit caught over newly blocked water can continue from a bank")
+	check(world.navigation_grid.is_walkable_for(Vector2i(24, 12), "water", 3), "ships keep using the repaired river")
+	world.shutdown_derived_state()
+
 
 func verify_materials(catalog) -> void:
 	check(catalog.enable_environment_pack(), "source environment assets load")

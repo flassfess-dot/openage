@@ -20,11 +20,12 @@ func restore(path: String, new_world: Callable, new_players: Callable, configure
 	var definition: Dictionary = checkpoint["match_definition"]
 	var map: Dictionary = checkpoint["map_definition"]
 	if Archive.fingerprint(definition) != String(archive["match_fingerprint"]): return {"error": "match_fingerprint_mismatch"}
+	var repaired_crossings := Checkpoint.repair_legacy_crossings(checkpoint)
 	if not _progress(progress, 0.36, "Создание мира"): return {"error": "load_cancelled"}
 	var world = new_world.call(map["size"])
 	var controller = Controller.new(world)
 	if not _progress(progress, 0.45, "Восстановление мира"): return _failed(world, "load_cancelled")
-	if not Checkpoint.restore(checkpoint, world, controller) or int(controller.tick_index) != int(archive["tick"]): return _failed(world, "checkpoint_invalid")
+	if not Checkpoint.restore(checkpoint, world, controller, repaired_crossings) or int(controller.tick_index) != int(archive["tick"]): return _failed(world, "checkpoint_invalid")
 	if not _progress(progress, 0.68, "Восстановление приказов"): return _failed(world, "load_cancelled")
 	if not controller.install_recording_history(archive["replay"], false): return _failed(world, "recording_history_invalid")
 	if not _progress(progress, 0.78, "Восстановление игроков"): return _failed(world, "load_cancelled")

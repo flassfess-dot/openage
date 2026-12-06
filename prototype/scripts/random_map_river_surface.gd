@@ -122,30 +122,51 @@ static func _riffle(samples: PackedFloat32Array, grid: Vector2i, ford: Dictionar
 
 static func classify(size: Vector2i, rivers: Dictionary, lakes: Array, fords: Array) -> void:
 	var shape: Dictionary = rivers["surface"]
-	var protected: Dictionary = {}
-	for lake in lakes:
-		for i in lake["cells"]: protected[int(i)] = true
-	for ford in fords:
-		for cell in ford["cells"]: protected[cell.y*size.x+cell.x] = true
+	var protected := _protected_water_cells(size.x, lakes, fords)
+	var types: PackedInt32Array = rivers["terrain_types"]
 	for i in range(size.x*size.y):
-		if rivers["mask"][i] == 0 or rivers["terrain_types"][i] < 0 or rivers["mouth_mask"][i] != 0 or protected.has(i): continue
+		if rivers["mask"][i] == 0 or types[i] < 0 or rivers["mouth_mask"][i] != 0 or protected.has(i): continue
 		var point := Vector2(i%size.x,i/size.x)+Vector2.ONE*0.5
 		var field := sample(shape,point)
-		if field.y < 0.9: continue
-		var kind := 1
-		if field.z < 0.65: kind = 4
-		if field.z > 1.40: kind = 22
-		var dry := field.z < -0.045
-		if dry: kind = GRAVEL if field.w > 0.5 else SILT
-		# Only level shelves are pedestrian corridors.
-		if kind == 4:
-			for dy in range(-1,2):
-				for dx in range(-1,2):
-					var next := Vector2i(i%size.x+dx,i/size.x+dy)
-					if next.x < 0 or next.y < 0 or next.x >= size.x or next.y >= size.y: continue
-					var level: int = rivers["surface_levels"][next.y*size.x+next.x]
-					if level >= 0 and level != rivers["surface_levels"][i]: kind = 1
-		rivers["terrain_types"][i] = kind
+		if field.y < 0.9:
+			if types[i] == 4: types[i] = 1
+		elif field.z < -0.045:
+			types[i] = GRAVEL if field.w > 0.5 else SILT
+		else:
+			# Navigable water can be visually shallow. Tile 4 is reserved for
+			# crossings with graded approaches, recorded explicitly in fords.
+			types[i] = 22 if field.z > 1.40 else 1
+	rivers["terrain_types"] = types
+
+
+static func repair_legacy_crossings(map: Dictionary) -> PackedInt32Array:
+	var repaired := PackedInt32Array()
+	var rivers: Dictionary = map.get("rivers", {})
+	if int(rivers.get("surface", {}).get("model_version", 0)) < 2:
+		return repaired
+	var size: Vector2i = map["size"]
+	var terrain: Array = map["terrain_ids"]
+	var types: PackedInt32Array = rivers.get("terrain_types", PackedInt32Array())
+	var mouth_mask: PackedByteArray = rivers.get("mouth_mask", PackedByteArray())
+	if terrain.size() != types.size() or mouth_mask.size() != types.size():
+		return repaired
+	var protected := _protected_water_cells(size.x, map.get("lakes", []), map.get("fords", []))
+	for i in types.size():
+		if types[i] == 4 and terrain[i] == 4 and mouth_mask[i] == 0 and not protected.has(i):
+			terrain[i] = 1
+			types[i] = 1
+			repaired.append(i)
+	rivers["terrain_types"] = types
+	return repaired
+
+
+static func _protected_water_cells(width: int, lakes: Array, fords: Array) -> Dictionary:
+	var result := {}
+	for lake in lakes:
+		for i in lake["cells"]: result[int(i)] = true
+	for ford in fords:
+		for cell in ford["cells"]: result[cell.y * width + cell.x] = true
+	return result
 
 static func sediment(field: Vector4) -> float:
 	return 1.0-smoothstep(0.1,0.9,field.z)
@@ -167,23 +188,34 @@ static func blend(weights: Dictionary, field: Vector4, silt_id: int = SILT, grav
 	var influence := field.y
 	if influence <= 0.0: return weights
 	var land := 0.0
+	var water := 0.0
 	for id in weights:
-		if id not in [1,4,15,22]: land += weights[id]
+		if id in [1, 4, 15, 22]: water += weights[id]
+		else: land += weights[id]
+	var ford_fraction := float(weights.get(4, 0.0)) / maxf(water, 0.000001)
 	var wet := smoothstep(-0.08,0.10,field.x)*smoothstep(-0.035,0.10,field.z)
 	var target_land := lerpf(land,1.0-wet,influence)
 	var target_water := 1.0-target_land
+	var river_water := target_water * influence
+	var retained_water := target_water - river_water
 	var exposed := target_land*influence*smoothstep(-0.8,0.1,field.x)
 	var wet_edge := target_land*influence*(1.0-smoothstep(0.15,0.8,-field.x))*0.65
 	var bed_land := maxf(exposed,wet_edge)
 	var gravel := clampf(field.w,0.0,1.0)
 	for id in weights:
-		weights[id] *= (target_land-bed_land)/land if id not in [1,4,15,22] and land > 0.0 else 0.0
+		if id in [1, 4, 15, 22]:
+			weights[id] *= retained_water / water if water > 0.0 else 0.0
+		else:
+			weights[id] *= (target_land-bed_land)/land if land > 0.0 else 0.0
 	if land <= 0.0: weights[0] = target_land-bed_land
 	weights[silt_id] = float(weights.get(silt_id,0.0))+bed_land*(1.0-gravel)
 	weights[gravel_id] = float(weights.get(gravel_id,0.0))+bed_land*gravel
-	var shallow := target_water*influence*(1.0-smoothstep(0.10,0.95,field.z))*0.85
-	var deep := target_water*influence*smoothstep(0.95,1.65,field.z)*0.55
-	weights[1] = target_water-shallow-deep
-	weights[4] = shallow
-	weights[22] = deep
+	var bed := river_water*(1.0-smoothstep(0.10,0.95,field.z))*0.85
+	var shallow := bed * ford_fraction
+	var deep := river_water*smoothstep(0.95,1.65,field.z)*0.55
+	var ordinary := river_water - bed - deep + (retained_water if water <= 0.0 else 0.0)
+	weights[1] = float(weights.get(1, 0.0)) + ordinary
+	weights[4] = float(weights.get(4, 0.0)) + shallow
+	weights[15] = float(weights.get(15, 0.0)) + bed - shallow
+	weights[22] = float(weights.get(22, 0.0)) + deep
 	return weights

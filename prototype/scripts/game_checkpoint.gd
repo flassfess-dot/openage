@@ -8,6 +8,7 @@ const Replay := preload("res://scripts/replay_system.gd")
 const Formation := preload("res://scripts/formation_group.gd")
 const KnowledgeGrid := preload("res://scripts/navigation_knowledge_grid.gd")
 const Pathfinder := preload("res://scripts/pathfinder.gd")
+const RiverSurface := preload("res://scripts/random_map_river_surface.gd")
 const VERSION := 4
 # A generated 400x400 forest already needs about 370 MiB before compression.
 # Keep a finite bound with room for supported dense maps and a developed match.
@@ -488,7 +489,71 @@ static func _restore_legacy_ship_attack(world, unit: Dictionary, source: Diction
 	saved.pop_back()
 
 
-static func restore(data: Dictionary, world, controller) -> bool:
+static func repair_legacy_crossings(decoded: Dictionary) -> Dictionary:
+	var map: Dictionary = decoded["map_definition"]
+	var indices := RiverSurface.repair_legacy_crossings(map)
+	var changed := {}
+	if indices.is_empty(): return changed
+	var width: int = map["size"].x
+	var climate: PackedInt32Array = map.get("climate_surfaces", PackedInt32Array())
+	var terrain: Dictionary = decoded["world"]["map_terrain_ids"]
+	var grid: Dictionary = decoded["grid"]
+	for index in indices:
+		var cell := Vector2i(index % width, index / width)
+		if not climate.is_empty() and climate[index] == 4:
+			climate[index] = 1
+		if int(terrain.get(cell, -1)) == 4:
+			terrain[cell] = 1
+		if int(grid["terrain_ids"].get(cell, -1)) == 4:
+			_set_repaired_water(grid, cell)
+			changed[cell] = true
+	if not climate.is_empty():
+		map["climate_surfaces"] = climate
+	if changed.is_empty():
+		return changed
+	_bump_crossing_grid(grid)
+	for entry: Dictionary in decoded["knowledge"].values():
+		var learned_grid: Dictionary = entry["grid"]
+		var updated := false
+		for cell in changed:
+			# Preserve the cells each player has actually learned.
+			if int(learned_grid["terrain_ids"].get(cell, -1)) != 4: continue
+			_set_repaired_water(learned_grid, cell)
+			updated = true
+		if updated:
+			_bump_crossing_grid(learned_grid)
+	return changed
+
+
+static func _set_repaired_water(grid: Dictionary, cell: Vector2i) -> void:
+	grid["terrain_ids"][cell] = 1
+	grid["terrain_cells"][cell] = "water"
+
+
+static func _bump_crossing_grid(grid: Dictionary) -> void:
+	grid["revision"] += 1
+	grid["surface_revision"] += 1
+	grid["_change_log"].clear()
+
+
+static func _recover_land_units_on_repaired_water(world, changed: Dictionary, changed_sight: Array) -> void:
+	for unit: Dictionary in world.units:
+		var cell := Vector2i(Vector2(unit.pos).floor())
+		if not changed.has(cell) or unit.hp <= 0.0 or unit.movement_domain != "land":
+			continue
+		var restriction := int(unit.terrain_restriction)
+		if world.navigation_grid.surface_accessible(cell, "land", restriction):
+			continue
+		var safe: Vector2i = world.pathfinder.nearest_walkable(cell, "land", restriction, float(unit.footprint_radius))
+		if safe.x < 0: continue
+		unit.pos = Vector2(safe) + Vector2(0.5, 0.5)
+		unit.previous_pos = unit.pos
+		unit.elevation = world.elevation_at(unit.pos)
+		EntityComponents.sync_dynamic(unit)
+		changed_sight.append(unit)
+
+
+static func restore(data: Dictionary, world, controller, repaired_crossings: Dictionary = {}) -> bool:
 	if not validate(data) or world.map_size != data["world"]["map_size"]: return false
 	world.resource_component_pool.clear()
 	_restore_fields(world, data["world"], WORLD_FIELDS)
@@ -607,6 +672,9 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.mark_combat_roster_dirty()
 	_restore_fields(world.navigation_grid, data["grid"], GRID_FIELDS)
 	world.navigation_grid.surface_component_cache.clear()
+	world.pathfinder.clear_cache()
+	if not repaired_crossings.is_empty():
+		_recover_land_units_on_repaired_water(world, repaired_crossings, changed_unit_sight)
 	world.rebuild_spatial_index(false)
 	for building in world.buildings:
 		var id := int(building["id"])
@@ -623,7 +691,6 @@ static func restore(data: Dictionary, world, controller) -> bool:
 					world.building_navigation_cells_by_id.erase(id)
 				else:
 					world.navigation_grid.occupy(hut, "building", id)
-	world.pathfinder.clear_cache()
 	world.movement_system.knowledge.clear()
 	var fog = world.fog_of_war
 	fog.cache_epoch += 1
@@ -686,6 +753,8 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.restore_last_known_buildings(data["observation_memory"]["buildings"])
 	world.restore_known_resource_memory(data["observation_memory"]["resources"])
 	_restore_runtime(data["runtime"], world, controller, entities)
+	if not repaired_crossings.is_empty():
+		world.open_movement_envelopes_by_id.clear()
 	if not changed_unit_sight.is_empty():
 		world.fog_of_war.apply_entity_changes(changed_unit_sight, [], [])
 	world.visibility_system.restore_source_tracking(world)

@@ -37,7 +37,8 @@ func _initialize() -> void:
 				var field := Surface.sample(shape,points[i])
 				if field.y < 0.9 or field.x < 0.15 or field.z > 0.4 or strip["widths"][i] < 0.3: continue
 				var weights := Surface.blend({1:1.0},field)
-				check(float(weights.get(4,0.0))+float(weights.get(1004,0.0))+float(weights.get(1005,0.0)) > 0.60,profile+": coherent exposed or submerged bed follows the bar geometry")
+				check(float(weights.get(15,0.0))+float(weights.get(1004,0.0))+float(weights.get(1005,0.0)) > 0.60,profile+": coherent exposed or submerged bed follows the bar geometry")
+				check(float(weights.get(4,0.0)) == 0.0,profile+": sediment bars stay distinct from walkable fords")
 				wet_samples += 1
 		check(longest >= 8.0 and wet_samples > 12,profile+": elongated banks replace isolated patches")
 		check(data["scenery"].all(func(item): return item.get("decoration_key","") != "ror_shallows"),profile+": no full oval Shallows stamps")
