@@ -13,6 +13,8 @@ func _initialize() -> void:
 	var catalog = ResourceCatalog.new()
 	catalog.load()
 	test_original_building_contract(catalog)
+	test_build_tree_authority(catalog)
+	test_captured_barracks(catalog)
 	test_placement_reservation_and_cancel(catalog)
 	test_mixed_selection_assigns_every_worker(catalog)
 	test_multiple_builders_and_repair(catalog)
@@ -31,6 +33,46 @@ func test_original_building_contract(catalog) -> void:
 	assert_equal(int(town_center.get("production", {}).get("creation_time", 0)), 60, "original Town Center construction time")
 	assert_equal(int(town_center.get("resources", {}).get("cost", [])[0].get("amount", 0)), 200, "original Town Center wood cost")
 	assert_equal(catalog.town_center_construction_textures.size(), 4, "original construction stages loaded")
+
+
+func test_build_tree_authority(catalog) -> void:
+	var world = original_world(catalog)
+	world.set_runtime_catalog(catalog.runtime_catalog_data)
+	world.set_resource_amount(1, 1, 1000)
+	assert_true(world.is_building_unlocked(1, "town_center"), "first Town Center can be founded before government")
+	world.add_building(900, "town_center", Vector2(4, 4), 1, false)
+	assert_true(world.get_build_options_for_kinds(1, ["town_center"]).is_empty(), "a pending Town Center consumes the single early slot")
+	assert_true(not world.can_place_foundation(1, "town_center", Vector2(14, 14)), "direct build command cannot reserve a second early center")
+	world.cancel_foundation(900)
+	assert_true(world.is_building_unlocked(1, "town_center"), "cancelling restores the first Town Center slot")
+	world.add_building(901, "town_center", Vector2(4, 4), 1)
+	assert_true(not world.can_place_foundation(1, "stable", Vector2(14, 14)), "direct placement enforces the Stable's age and Barracks")
+	assert_equal(world.last_build_failure, "building_unavailable", "locked source building fails before placement checks")
+	world.add_building(902, "barracks", Vector2(8, 8), 1)
+	world.grant_technology(1, 101)
+	assert_true(world.is_building_unlocked(1, "stable"), "Tool Age and a completed Barracks unlock Stable construction")
+	world.add_building(903, "government_center", Vector2(14, 14), 1)
+	assert_true(world.is_building_unlocked(1, "town_center"), "Government Center unlocks additional Town Centers")
+	world.apply_scenario_technology_nodes(1, [{"kind": "building", "source_object_id": 109}])
+	assert_true(not world.can_place_foundation(1, "town_center", Vector2(16, 4)), "scenario exclusion takes precedence over Town Center availability")
+	assert_equal(world.get_unit_production_availability(902, 1, "lion").get("reason"), "wrong_production_location", "scenario and Gaia units without a producer cannot be trained by direct command")
+
+
+func test_captured_barracks(catalog) -> void:
+	var world = original_world(catalog)
+	world.set_runtime_catalog(catalog.runtime_catalog_data)
+	world.set_resource_amount(1, 0, 1000)
+	world.set_resource_amount(1, 2, 1000)
+	world.grant_technology(1, 101)
+	var captured: Dictionary = world.add_building(910, "barracks", Vector2(6, 6), 2)
+	assert_true(world.transfer_entity_ownership(captured, 1), "captured Barracks changes owner")
+	assert_true(world.is_object_available(1, 347), "Tool Age already enables Slinger")
+	assert_true(world.get_unit_production_options(910, 1).is_empty(), "captured Barracks is idle until owner has built their own")
+	assert_equal(world.enqueue_unit_production(910, 1, "slinger"), null, "direct Slinger order respects captured-building rule")
+	assert_true(world.get_research_options(910, 1, true).is_empty(), "captured Barracks has no research commands before first Barracks")
+	world.add_building(911, "barracks", Vector2(14, 14), 1)
+	assert_true(world.get_unit_production_availability(910, 1, "slinger").get("accepted", false), "own Barracks completion enables training in the captured one")
+	assert_true(world.get_research_availability(910, 1, 63).get("accepted", false), "own Barracks completion enables Axeman research in the captured one")
 
 
 func test_placement_reservation_and_cancel(catalog) -> void:

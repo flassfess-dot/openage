@@ -513,7 +513,7 @@ func set_runtime_catalog(data: Dictionary) -> void:
 func set_team_civilization(team: int, civilization_id: int) -> void:
 	player_registry.set_civilization(team, civilization_id)
 	civilization_by_team[team] = civilization_id
-	technology_system.set_team_civilization(team, civilization_id)
+	technology_system.set_team_civilization(team, civilization_id, not full_tech_tree_enabled)
 	attack_animation_spec_cache.clear()
 	trade_system.initialize_team(team, data_repository.runtime_metadata("trade_boat").get("trade", {}))
 	if not object_catalog_data.is_empty():
@@ -911,17 +911,21 @@ func configure_entity_combat_awareness(entity: Dictionary) -> void:
 	var compatibility_kind := String(entity.get("kind", "")) in ["villager", "clubman", "archer", "enemy_clubman", "enemy_archer", "test_melee"]
 	var conversion_enabled := conversion_system != null and conversion_system.is_converter(entity)
 	var combat_enabled := not attacks.is_empty() or (float(combat.get("attack_period", 0.0)) > 0.0 and not conversion_enabled) or compatibility_kind
-	var vision_range := maxf(0.0, float(entity.get("components", {}).get("vision", {}).get("range", 0.0)))
-	if vision_range <= 0.0 and combat_enabled:
-		vision_range = 6.0
 	var configured_stance := String(data_repository.runtime_metadata(String(entity.get("kind", ""))).get("combat_stance", ""))
 	var default_stance := "stand_ground" if entity_is_static(entity) else ("defensive" if entity_is_worker(entity) else ("aggressive" if combat_enabled else "passive"))
 	set_entity_field(entity, "combat_enabled", combat_enabled)
 	set_entity_field(entity, "stance", configured_stance if not configured_stance.is_empty() else default_stance)
-	set_entity_field(entity, "acquisition_range", vision_range)
-	set_entity_field(entity, "chase_range", maxf(vision_range, maxf(0.85, float(entity.get("attack_range", 0.0)))) * 2.0)
+	_refresh_combat_ranges(entity)
 	if previous_combat_enabled != combat_enabled:
 		mark_combat_roster_dirty()
+
+
+func _refresh_combat_ranges(entity: Dictionary) -> void:
+	var vision_range := maxf(0.0, float(entity.get("components", {}).get("vision", {}).get("range", 0.0)))
+	if vision_range <= 0.0 and bool(entity.get("combat_enabled", false)):
+		vision_range = 6.0
+	set_entity_field(entity, "acquisition_range", vision_range)
+	set_entity_field(entity, "chase_range", maxf(vision_range, maxf(0.85, float(entity.get("attack_range", 0.0)))) * 2.0)
 
 
 func mark_combat_roster_dirty() -> void:
@@ -1148,8 +1152,10 @@ func object_record_by_id(unit_id: int, team: int) -> Dictionary:
 	return objects.get("0:%d" % unit_id, {})
 
 
-func civilization_record(team: int) -> Dictionary:
-	var civilization_id := int(civilization_by_team.get(team, 13))
+func civilization_record(team: int, common_rules: bool = false) -> Dictionary:
+	# The first playable DAT row has the common pre-bonus resources. Gaia's
+	# table is zeroed and Palmyra's already includes its tribute exemption.
+	var civilization_id := 1 if common_rules else int(civilization_by_team.get(team, 13))
 	for value in object_catalog_data.get("civilizations", []):
 		var record: Dictionary = value
 		if int(record.get("civilization_id", -1)) == civilization_id:
@@ -1158,21 +1164,20 @@ func civilization_record(team: int) -> Dictionary:
 
 
 func initialize_team_rules(team: int) -> void:
-	var civilization := civilization_record(team)
-	technology_system.set_team_civilization(team, int(civilization_by_team.get(team, 13)))
+	var civilization := civilization_record(team, full_tech_tree_enabled)
+	technology_system.set_team_civilization(team, int(civilization_by_team.get(team, 13)), not full_tech_tree_enabled)
 	technology_system.initialize_rule_resources(team, civilization.get("resources", []))
 	apply_technology_commands(team, technology_system.initialize_team(team), false)
-	apply_technology_commands(team, technology_system.apply_effect_bundle(team, int(civilization.get("tech_tree_id", -1)), not full_tech_tree_enabled), false)
-	resolve_automatic_technologies(team)
 	if full_tech_tree_enabled:
-		# RoR's Full Tech Tree retains civilization bonuses but lifts civilization
-		# technology disables. Fire Galley is the explicit global exception.
 		technology_system.disable_scenario_object(team, 360)
+	else:
+		apply_technology_commands(team, technology_system.apply_effect_bundle(team, int(civilization.get("tech_tree_id", -1))), false)
+	resolve_automatic_technologies(team)
 	_sync_shared_vision(team)
 
 
 func apply_civilization_starting_resources(team: int) -> void:
-	var source: Array = civilization_record(team).get("resources", [])
+	var source: Array = civilization_record(team, full_tech_tree_enabled).get("resources", [])
 	for resource_id in range(mini(4, source.size())):
 		set_resource_amount(team, resource_id, roundi(float(source[resource_id])))
 
@@ -2214,6 +2219,24 @@ func get_build_options(team: int) -> Array:
 	return build_queries.get_build_options(self, team)
 
 
+func can_build_town_center(team: int) -> bool:
+	if is_object_available(team, 109):
+		return true
+	# Before the Government Center a player can replace their only Town Center.
+	# Count foundations too, and let explicit scenario bans take precedence.
+	if not technology_system.is_object_enabled(team, 109, true):
+		return false
+	for id in production_system.town_centers:
+		var building: Dictionary = production_system.town_centers[id]
+		if building["team"] == team and building["hp"] > 0.0:
+			return false
+	return true
+
+
+func is_building_unlocked(team: int, kind: String) -> bool:
+	return not data_repository.is_configured() or _build_option_catalog(team)["by_kind"].has(kind)
+
+
 func get_build_options_for_kinds(team: int, kinds: Array) -> Array:
 	return build_queries.get_build_options_for_kinds(self, team, kinds)
 
@@ -2576,6 +2599,10 @@ func transfer_entity_ownership(entity: Dictionary, new_team: int, converter_id: 
 		return false
 	var entity_id := int(entity.get("id", -1))
 	if resource_nodes_by_id.has(entity_id): ResourceComponentPool.detach(entity)
+	if ownership_reason == "conversion" and int(entity.get("projectile_id", -1)) >= 0:
+		set_entity_field(entity, "captured_projectile_rules", combat_system.projectile_research(entity).duplicate())
+	if ownership_reason == "conversion" and entity_is_worker(entity) and not bool(entity.get("technology_locked", false)):
+		set_entity_field(entity, "captured_worker_effects", technology_system.persistent_entity_effects(old_team))
 	var is_building := find_building(entity_id) != null
 	if is_building:
 		if bool(entity.get("harvestable", false)):
@@ -2617,6 +2644,9 @@ func transfer_entity_ownership(entity: Dictionary, new_team: int, converter_id: 
 		set_entity_field(entity, "conversion_origin_team", int(entity.get("conversion_origin_team", old_team)))
 		set_entity_field(entity, "conversion_owner_history", owner_history.duplicate())
 		set_entity_field(entity, "technology_locked", true)
+		_sync_captured_research(entity, new_team)
+		if conversion_system.is_converter(entity):
+			entity["components"]["conversion"]["recharge_rate"] = conversion_system.recharge_rate_for(entity)
 	var ownership: Dictionary = entity.get("components", {}).get("ownership", {})
 	ownership["player_id"] = new_team
 	ownership["team_id"] = new_team
@@ -2907,6 +2937,16 @@ func apply_technology_commands(team: int, commands: Array, resolve_automatic: bo
 	var upgraded_entities: Array[Dictionary] = []
 	var upgraded_entity_ids: Dictionary = {}
 	var changes_population_cost := false
+	# Task forms overlay the villager's base record. Apply the bundle to the
+	# base, then rebuild the active form from its own DAT record and modifiers.
+	var active_worker_roles: Array[Dictionary] = []
+	var changes_mine_yield := commands.any(func(effect): return int(effect.get("type_id", -1)) == 1 and int(effect.get("attr_a", -1)) == 47)
+	if changes_mine_yield or commands.any(func(effect): return int(effect.get("type_id", -1)) in [0, 3, 4, 5]):
+		for unit in get_all_units_including_embarked():
+			var profile: Dictionary = unit.get("worker_role_profile", {})
+			if int(unit.get("team", 0)) == team and not profile.is_empty() and (changes_mine_yield or not bool(unit.get("technology_locked", false))):
+				active_worker_roles.append({"worker": unit, "profile": profile, "combat": unit.has("_worker_base_combat")})
+				worker_role_system.clear(unit)
 	for command_value in commands:
 		var command: Dictionary = command_value
 		if int(command.get("attr_c", -1)) == 101:
@@ -2942,15 +2982,21 @@ func apply_technology_commands(team: int, commands: Array, resolve_automatic: bo
 		for persistent_value in technology_system.persistent_entity_effects(team):
 			apply_attribute_effect(entity, persistent_value)
 		configure_entity_combat_awareness(entity)
+	for role in active_worker_roles:
+		worker_role_system.apply(role["worker"], role["profile"], role["combat"])
 	if changes_population_cost:
 		for entity in get_all_units_including_embarked():
 			if int(entity.get("team", 0)) == team:
 				reconcile_unit_population_points(entity)
 	var researched := technology_system.researched_ids(team)
 	for entity in get_all_units_including_embarked() + buildings:
-		if int(entity.get("team", 0)) == team and not bool(entity.get("technology_locked", false)):
-			entity.get("components", {}).get("technology", {})["researched_ids"] = researched.duplicate()
-			_sync_building_age_presentation(entity)
+		if int(entity.get("team", 0)) != team:
+			continue
+		if bool(entity.get("technology_locked", false)):
+			_sync_captured_research(entity, team)
+			continue
+		entity.get("components", {}).get("technology", {})["researched_ids"] = researched.duplicate()
+		_sync_building_age_presentation(entity)
 	if not is_bulk_loading():
 		# Age upgrades can change building footprints (Town Center variants);
 		# each upgraded building reconciles only its own cells.
@@ -2970,6 +3016,34 @@ func apply_technology_commands(team: int, commands: Array, resolve_automatic: bo
 			continue
 		var conversion: Dictionary = unit.get("components", {}).get("conversion", {})
 		conversion["recharge_rate"] = conversion_system.recharge_rate_for(unit)
+
+
+func _sync_captured_research(entity: Dictionary, team: int) -> void:
+	# The original manual allows Astrology and Siegecraft to affect captured
+	# units. Monotheism, Fanaticism and Ballistics are evaluated by their systems.
+	var known: Array = entity["components"]["technology"]["researched_ids"]
+	for technology_id in [22, 111]:
+		if known.has(technology_id) or not technology_system.is_researched(team, technology_id):
+			continue
+		mutate_entity(entity, _apply_captured_research.bind(entity, technology_id))
+
+
+func _apply_captured_research(entity: Dictionary, technology_id: int) -> void:
+	var profile: Dictionary = entity.get("worker_role_profile", {})
+	var hunting := entity.has("_worker_base_combat")
+	if not profile.is_empty():
+		worker_role_system.clear(entity)
+	var commands := technology_system.effect_commands(technology_id)
+	if entity_is_worker(entity):
+		var effects: Array = worker_role_system.effects_for(entity)
+		effects.append_array(commands)
+		entity["captured_worker_effects"] = effects
+	for command in commands:
+		if int(command.get("type_id", -1)) in [0, 4, 5] and technology_effect_matches_entity(entity, command):
+			apply_matched_attribute_effect(entity, command)
+	entity["components"]["technology"]["researched_ids"].append(technology_id)
+	if not profile.is_empty():
+		worker_role_system.apply(entity, profile, hunting)
 
 
 func resolve_automatic_technologies(team: int, emit_events: bool = true) -> Array[int]:
@@ -3012,6 +3086,8 @@ func apply_scenario_technology_nodes(team: int, nodes: Array) -> void:
 		if source_object_id < 0:
 			continue
 		technology_system.disable_scenario_object(team, source_object_id)
+		var completion_id := int(object_record_by_id(source_object_id, team).get("production", {}).get("research_id", -1))
+		technology_system.disable_technology(team, completion_id)
 		for key in object_catalog_data.get("technologies", {}):
 			var technology: Dictionary = object_catalog_data["technologies"][key]
 			if int(technology.get("research_location_id", -1)) == source_object_id:
@@ -3139,6 +3215,10 @@ func _mutate_apply_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 		return
 	if not technology_effect_matches_entity(entity, command):
 		return
+	apply_matched_attribute_effect(entity, command)
+
+
+func apply_matched_attribute_effect(entity: Dictionary, command: Dictionary) -> void:
 	var raw_type := int(command.get("type_id", -1))
 	var effect_type := raw_type % 10 if raw_type >= 10 and raw_type < 30 else raw_type
 	var attribute_id := int(command.get("attr_c", -1))
@@ -3153,6 +3233,7 @@ func _mutate_apply_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 		1:
 			var vision: Dictionary = components.get("vision", {})
 			vision["range"] = maxf(0.0, apply_effect_operator(float(vision.get("range", 0.0)), effect_type, value))
+			_refresh_combat_ranges(entity)
 		5:
 			set_entity_field(entity, "speed", maxf(0.0, apply_effect_operator(float(entity.get("speed", 0.0)), effect_type, value)))
 		8:
@@ -3171,6 +3252,7 @@ func _mutate_apply_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 		12:
 			set_entity_field(entity, "attack_range", maxf(0.0, apply_effect_operator(float(entity.get("attack_range", 0.0)), effect_type, value)))
 			components.get("combat", {})["range_max"] = entity["attack_range"]
+			_refresh_combat_ranges(entity)
 		13:
 			var worker: Dictionary = components.get("worker", {})
 			set_entity_field(worker, "work_rate", maxf(0.01, apply_effect_operator(float(worker.get("work_rate", 0.0)), effect_type, value)))
@@ -3205,6 +3287,10 @@ func _mutate_apply_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 func technology_effect_matches_entity(entity: Dictionary, command: Dictionary) -> bool:
 	var unit_id := int(command.get("attr_a", -1))
 	if unit_id >= 0:
+		# Jihad addresses the Villager slot. Iron Age replaces its attack
+		# graphic through record 293 while retaining the same worker identity.
+		if unit_id == 83 and int(entity.get("source_unit_id", -1)) == 293:
+			return true
 		if int(command.get("attr_c", -1)) == 17:
 			# Age display-facet effects target the original DAT line and must
 			# survive the source-record replacement performed by the same age.
@@ -3228,7 +3314,7 @@ func apply_resource_effect(team: int, command: Dictionary, effect_type: int) -> 
 	if resource_id == 4:
 		set_population_cap(team, roundi(apply_effect_operator(float(get_population_cap(team)), effect_type if effect_type == 6 else (0 if int(command.get("attr_b", 0)) == 0 else 4), value)))
 		return
-	if resource_id in [-1, 21, 30]:
+	if resource_id in [-1, 30]:
 		return
 	var operator := effect_type
 	if effect_type == 1:
@@ -3279,8 +3365,6 @@ func modify_combat_class_value(entries: Array, effect_type: int, packed_value: f
 	var packed := roundi(packed_value)
 	var class_id := (packed >> 8) & 0xff
 	var amount := packed & 0xff
-	if amount >= 128:
-		amount -= 256
 	for entry_value in entries:
 		var entry: Dictionary = entry_value
 		if int(entry.get("type_id", -1)) == class_id:

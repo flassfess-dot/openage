@@ -351,8 +351,7 @@ func reseed_harvestable_building(building: Dictionary, workers: Array = [], prep
 		world.last_build_failure = "reseed_unavailable"
 		return null
 	var team := int(building.get("team", 0))
-	var required_technology_id := int(world.data_repository.runtime_metadata(String(building.get("kind", ""))).get("required_technology_id", -1))
-	if required_technology_id >= 0 and not world.technology_system.is_researched(team, required_technology_id):
+	if not world.is_building_unlocked(team, String(building["kind"])):
 		world.last_build_failure = "building_unavailable"
 		return null
 	var cost: Dictionary = prepaid_cost.duplicate(true) if prepaid_cost is Dictionary else world.building_cost(String(building.get("kind", "")), team)
@@ -480,7 +479,7 @@ func activate_building_completion(building: Dictionary) -> void:
 		return
 	var civilization_id := int(world.civilization_by_team.get(team, 13))
 	var technology_id: int = world.data_repository.completion_technology_id(kind, civilization_id)
-	if technology_id < 0 or world.technology_system.technology(technology_id).is_empty() or world.technology_system.is_researched(team, technology_id):
+	if technology_id < 0 or world.technology_system.can_research(team, technology_id) != "":
 		return
 	world.apply_technology_commands(team, world.technology_system.complete_research(team, technology_id))
 	world.emit_domain_event("building_technology_unlocked", {

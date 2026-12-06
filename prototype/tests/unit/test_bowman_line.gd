@@ -9,9 +9,9 @@ var failures: Array[String] = []
 func _initialize() -> void:
 	var catalog = ResourceCatalog.new()
 	catalog.load()
-	verify_bowman_replacement_line(catalog)
+	verify_bowman_production_lines(catalog)
 	if failures.is_empty():
-		print("I12-007 Bowman replacement line tests passed")
+		print("Bowman production line tests passed")
 		quit(0)
 		return
 	for failure in failures:
@@ -19,7 +19,7 @@ func _initialize() -> void:
 	quit(1)
 
 
-func verify_bowman_replacement_line(catalog) -> void:
+func verify_bowman_production_lines(catalog) -> void:
 	var world = SimulationWorld.new(Vector2i(24, 24))
 	world.navigation_grid.configure_terrain(func(_cell): return "grass")
 	world.set_gamespec(catalog.gamespec_data)
@@ -42,10 +42,12 @@ func verify_bowman_replacement_line(catalog) -> void:
 	world.update_production(61.0)
 	assert_true(world.is_object_available(1, 5), "technology 56 unlocks Improved Bowman")
 	assert_equal(existing.get("source_unit_id"), 4, "unlock does not rewrite existing Bowman")
-	assert_equal(world.get_unit_production_availability(int(range["id"]), 1, "archer").get("reason"), "unit_replaced", "obsolete Bowman order is explicitly rejected")
+	assert_true(world.get_unit_production_availability(int(range["id"]), 1, "archer").get("accepted", false), "technology 56 keeps the basic Bowman trainable")
 	var option_kinds: Array = world.get_unit_production_options(int(range["id"]), 1).map(func(option): return String(option.get("kind", "")))
 	assert_true(option_kinds.has("improved_bowman"), "production palette exposes Improved Bowman")
-	assert_true(not option_kinds.has("archer"), "production palette hides replaced Bowman")
+	assert_true(option_kinds.has("archer"), "production palette keeps Bowman alongside Improved Bowman")
+	assert_equal(world.get_unit_production_availability(int(range["id"]), 1, "archer").get("button_id"), 1, "basic Bowman keeps its DAT button")
+	assert_equal(world.get_unit_production_availability(int(range["id"]), 1, "improved_bowman").get("button_id"), 2, "Improved Bowman uses its own DAT button")
 	var food_before := world.get_resource_amount(1, 0)
 	var gold_before := world.get_resource_amount(1, 3)
 	var order: Variant = world.enqueue_unit_production(int(range["id"]), 1, "improved_bowman")

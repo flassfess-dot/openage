@@ -90,14 +90,14 @@ func verify_healing_and_medicine(catalog) -> void:
 	world.update_production(50.0)
 	assert_equal(world.get_resource_amount(1, 3), medicine_gold - 150, "Medicine charges the original 150 gold")
 	assert_equal(world.get_resource_amount(1, 56), 3, "Medicine applies the duplicated source set-to-three healing bonus deterministically")
-	assert_near(world.healing_system.rate_for(priest), 7.8, 0.0001, "Medicine and Astrology compose without alias-specific branches")
+	assert_near(world.healing_system.rate_for(priest), 11.7, 0.0001, "Medicine triples the healing rate including Astrology")
 
 	wounded["hp"] = 1.0
 	var enhanced_heal = Commands.HealCommand.new(0, [int(priest["id"])], int(wounded["id"]))
 	controller.enqueue_command(enhanced_heal, false, 1)
 	controller.process_commands()
 	world.update_units(1.0, 1, 2)
-	assert_near(float(wounded.get("hp", 0.0)), 8.8, 0.0001, "researched healing rate is applied deterministically")
+	assert_near(float(wounded.get("hp", 0.0)), 12.7, 0.0001, "researched healing rate is applied deterministically")
 
 
 func verify_martyrdom(catalog) -> void:

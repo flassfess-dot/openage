@@ -58,9 +58,10 @@ func _build_option(world, team: int, kind: String) -> Dictionary:
 
 
 func _build_option_catalog(world, team: int) -> Dictionary:
-	var technology_revision = world.technology_system.revision(team)
+	var town_center_available: bool = world.can_build_town_center(team)
+	var rules := [world.technology_system.revision(team), world.civilization_by_team.get(team, 13), world.data_repository.revision, town_center_available]
 	var cached: Dictionary = build_option_catalog_cache.get(team, {})
-	if int(cached.get("technology_revision", -1)) == technology_revision:
+	if cached.get("rules") == rules:
 		return cached
 	var ordered: Array = []
 	var by_kind: Dictionary = {}
@@ -73,7 +74,7 @@ func _build_option_catalog(world, team: int) -> Dictionary:
 		by_kind[kind] = template
 	world._sort_build_options(ordered)
 	cached = {
-		"technology_revision": technology_revision,
+		"rules": rules,
 		"ordered": ordered,
 		"by_kind": by_kind,
 	}
@@ -95,7 +96,8 @@ func _build_option_template(world, team: int, kind: String) -> Dictionary:
 	var required_technology_id = int(world.data_repository.runtime_metadata(kind).get("required_technology_id", -1))
 	if required_technology_id >= 0 and not world.technology_system.is_researched(team, required_technology_id):
 		return {}
-	if not world.is_object_available(team, base_source_id):
+	var available: bool = world.can_build_town_center(team) if kind == "town_center" else world.is_object_available(team, base_source_id)
+	if not available:
 		return {}
 	var cost = world.building_cost(kind, team)
 	var option_footprint = Footprint.building(world.unit_stats(kind), Vector2.ZERO)

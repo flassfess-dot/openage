@@ -16,6 +16,7 @@ var world:
 		return world_ref.get_ref() if world_ref != null else null
 var projectiles: Array = []
 var resolved_projectiles: Array = []
+var projectile_research_by_team: Dictionary = {}
 var ground_target_buffer := {
 	"id": -1,
 	"pos": Vector2.ZERO,
@@ -33,6 +34,7 @@ func _init(simulation_world) -> void:
 func reset() -> void:
 	projectiles.clear()
 	resolved_projectiles.clear()
+	projectile_research_by_team.clear()
 
 
 func can_attack_ground(unit: Dictionary) -> bool:
@@ -453,8 +455,53 @@ func apply_attack_frame_event(unit: Dictionary, enemy: Dictionary, player_team: 
 	world.set_entity_field(unit, "last_damage", damage)
 
 
+func restore_captured_projectile(attacker: Dictionary) -> void:
+	if not bool(attacker.get("technology_locked", false)) or attacker.has("captured_projectile_rules"):
+		return
+	var projectile_id := int(attacker.get("projectile_id", -1))
+	if projectile_id < 0:
+		return
+	# Pre-existing saves kept the upgrades known at capture on the unit.
+	# Rebuild the projectile replacement and guidance independently of the
+	# former owner's subsequent research.
+	var smart_modes: Dictionary = {}
+	for technology_id in attacker.get("components", {}).get("technology", {}).get("researched_ids", []):
+		for effect in world.technology_system.effect_commands(int(technology_id)):
+			var source_id := int(effect["attr_a"])
+			if int(effect["type_id"]) == 3 and source_id == projectile_id:
+				projectile_id = int(effect["attr_b"])
+			elif int(effect["attr_c"]) == 19:
+				smart_modes[source_id] = float(effect["attr_d"]) > 0.0
+	attacker["captured_projectile_rules"] = {"unit_id": projectile_id, "predictive": smart_modes.get(projectile_id, false)}
+
+
+func projectile_research(attacker: Dictionary) -> Dictionary:
+	var base_id := int(attacker.get("projectile_id", -1))
+	var team := int(attacker.get("team", 0))
+	var revision: int = world.technology_system.revision(team)
+	var state: Dictionary = world.technology_system.team_states[team]
+	var cached: Dictionary = projectile_research_by_team.get(team, {})
+	if cached.is_empty() or cached["revision"] != revision or not is_same(cached["state"], state):
+		var smart_modes: Dictionary = {}
+		for effect in state["entity_effects"]:
+			if int(effect.get("attr_c", -1)) == 19:
+				smart_modes[int(effect["attr_a"])] = float(effect["attr_d"]) > 0.0
+		cached = {"revision": revision, "state": state, "smart_modes": smart_modes, "by_id": {}}
+		projectile_research_by_team[team] = cached
+	if bool(attacker.get("technology_locked", false)):
+		restore_captured_projectile(attacker)
+		var captured: Dictionary = attacker.get("captured_projectile_rules", {})
+		var retained_id := int(captured.get("unit_id", base_id))
+		return {"unit_id": retained_id, "predictive": bool(captured.get("predictive", false)) or bool(cached["smart_modes"].get(retained_id, false))}
+	if not cached["by_id"].has(base_id):
+		var resolved_id: int = world.technology_system.resolved_unit_id(team, base_id)
+		cached["by_id"][base_id] = {"unit_id": resolved_id, "predictive": cached["smart_modes"].get(resolved_id, false)}
+	return cached["by_id"][base_id]
+
+
 func spawn_projectile(attacker: Dictionary, target: Dictionary, lateral_offset: float = 0.0) -> Dictionary:
-	var projectile_unit_id := int(attacker.get("projectile_id", -1))
+	var researched := projectile_research(attacker)
+	var projectile_unit_id := int(researched["unit_id"])
 	var projectile_source: Dictionary = world.object_record_by_id(projectile_unit_id, int(attacker.get("team", 0)))
 	var projectile_entity_id: int = world.entity_id_sequence.next()
 	var combat: Dictionary = attacker.get("components", {}).get("combat", {})
@@ -467,7 +514,7 @@ func spawn_projectile(attacker: Dictionary, target: Dictionary, lateral_offset: 
 		var forward := (Vector2(target["pos"]) - Vector2(attacker["pos"])).normalized()
 		spawn += Vector2(-forward.y, forward.x) * lateral_offset
 	var ground_attack := bool(target.get("attack_ground", false))
-	var predictive_aim := bool(projectile_spec.get("smart_mode", false)) or bool(combat.get("ballistics", false))
+	var predictive_aim := bool(projectile_spec.get("smart_mode", false)) or bool(researched["predictive"]) or bool(combat.get("ballistics", false))
 	var aim: Dictionary = {"position": Vector2(target["pos"]), "roll": 0, "accurate": true} if ground_attack else ProjectileMotion.aim_position(attacker, target, speed, predictive_aim, accuracy, projectile_entity_id)
 	var destination: Vector2 = aim["position"]
 	var launch_height := float(weapon_offset[2]) if weapon_offset.size() > 2 else 0.0

@@ -13,6 +13,9 @@ func _initialize() -> void:
 	verify_logical_identity_and_production(catalog)
 	verify_task_forms_and_palettes(catalog)
 	verify_iron_age_upgrade_preserves_task(catalog)
+	verify_research_updates_active_workers(catalog)
+	verify_coinage_yield(catalog)
+	verify_captured_workers_and_priests(catalog)
 	if failures.is_empty():
 		print("I12-013 Villager identity and task-form pipeline tests passed")
 		quit(0)
@@ -95,6 +98,90 @@ func verify_iron_age_upgrade_preserves_task(catalog) -> void:
 	assert_equal(catalog.unit_frame_info(worker, "attack").get("asset_name"), "iron_villager_attack", "source 293 selects Iron Age attack graphic")
 	var future: Dictionary = world.add_unit(1, "villager", Vector2(9.0, 8.0), false)
 	assert_equal(future.get("source_unit_id"), 293, "future Villagers inherit Iron Age source upgrade")
+
+
+func verify_research_updates_active_workers(catalog) -> void:
+	var world = configured_world(catalog)
+	var worker: Dictionary = world.add_unit(1, "villager", Vector2(8, 8), false)
+	var woodcutting: Dictionary = world.worker_role_system.profile_for_resource_type(worker, 1)
+	world.worker_role_system.apply(worker, woodcutting)
+	world.grant_technology(1, 32)
+	assert_float(worker["carry_capacity"], 12.0, "Woodworking immediately increases a working lumberjack's capacity")
+	assert_float(worker["components"]["worker"]["work_rate"], 0.75, "Woodworking immediately increases the active gather rate")
+	world.grant_technology(1, 103)
+	world.grant_technology(1, 23)
+	assert_float(worker["carry_capacity"], 4.0, "Jihad and Woodworking both apply to the active form once")
+	world.worker_role_system.clear(worker)
+	assert_float(worker["attack_damage"], 10.0, "Jihad upgrades the Iron Age villager's ordinary attack")
+	assert_float(worker["carry_capacity"], 0.0, "clearing a researched task restores the idle form")
+	world.grant_technology(1, 111)
+	var attacks: Array = worker["components"]["combat"]["attacks"]
+	assert_true(attacks.any(func(attack): return int(attack["type_id"]) == 10 and int(attack["amount"]) == 0), "Siegecraft adds 150 to the ordinary villager's -150 wall/tower attack")
+	var wall: Dictionary = world.add_building(940, "wall", Vector2(13, 9), 2)
+	assert_true(preload("res://scripts/combat_rules.gd").entity_damage(worker, wall) >= 16.0, "Siegecraft damage reaches the wall in combat")
+	world.worker_role_system.apply(worker, world.worker_role_system.profile_for_task(worker, "hunt"), true)
+	assert_float(worker["attack_damage"], 4.0, "the hunting spear keeps its DAT attack")
+	world.worker_role_system.clear(worker)
+	assert_float(worker["attack_damage"], 10.0, "leaving the hunting form restores Jihad")
+
+
+func verify_coinage_yield(catalog) -> void:
+	var world = configured_world(catalog)
+	var miner: Dictionary = world.add_unit(1, "villager", Vector2(8, 8), false)
+	var opponent: Dictionary = world.add_unit(2, "villager", Vector2(9, 8), false)
+	for worker in [miner, opponent]:
+		world.worker_role_system.apply(worker, world.worker_role_system.profile_for_resource_type(worker, 3))
+	var mine: Dictionary = world.add_resource("gold_mine", Vector2(8, 10), 5)
+	world.grant_technology(1, 108)
+	world.grant_technology(1, 30)
+	assert_float(miner["carry_capacity"], 16.25, "Coinage multiplies the Gold Mining capacity of 13")
+	world.gather(int(mine["id"]), miner)
+	assert_float(miner["carried_amount"], 1.25, "one gather action collects 25% more gold")
+	world.gather(int(mine["id"]), opponent)
+	for cycle in 3:
+		world.gather(int(mine["id"]), miner)
+	assert_equal(mine["amount"], 0, "the two miners exhaust the shared vein")
+	assert_float(opponent["carried_amount"], 1.0, "a player without Coinage mines one unit of gold")
+	assert_float(miner["carried_amount"], 5.0, "Coinage yields five units from four units of ore")
+	world.deposit_carried_resources(miner)
+	var initial_gold: int = world.get_resource_amount(1, 3)
+	var second_mine: Dictionary = world.add_resource("gold_mine", Vector2(8, 12), 52)
+	for trip in 4:
+		for cycle in 13:
+			world.gather(int(second_mine["id"]), miner)
+		assert_float(miner["carried_amount"], 16.25, "13 mining actions fill the enhanced capacity exactly")
+		world.deposit_carried_resources(miner)
+		world.economy_system.change_resource_amount(1, 3, -1, "spend")
+	assert_equal(world.get_resource_amount(1, 3), initial_gold + 65 - 4, "four deposits and intervening purchases keep the fractional gold")
+	assert_equal(world.get_resource_amount(1, 21), 2, "both researched technologies increment the source technology counter")
+	world.grant_technology(1, 73)
+	assert_equal(world.get_resource_amount(1, 21), 2, "Phalanx has no technology-count DAT command")
+
+
+func verify_captured_workers_and_priests(catalog) -> void:
+	var world = configured_world(catalog)
+	var captured: Dictionary = world.add_unit(2, "villager", Vector2(8, 8), false)
+	world.grant_technology(2, 32)
+	world.grant_technology(1, 23)
+	world.transfer_entity_ownership(captured, 1)
+	var woodcutting: Dictionary = world.worker_role_system.profile_for_resource_type(captured, 1)
+	world.worker_role_system.apply(captured, woodcutting)
+	assert_float(captured["carry_capacity"], 12.0, "converted worker keeps the former owner's Woodworking and ignores the new owner's Jihad")
+	world.worker_role_system.apply(captured, world.worker_role_system.profile_for_resource_type(captured, 2))
+	world.grant_technology(1, 111)
+	assert_float(captured["carry_capacity"], 13.0, "Siegecraft reaches a converted worker who is already mining")
+	world.worker_role_system.clear(captured)
+	var wall: Dictionary = world.add_building(941, "wall", Vector2(13, 9), 2)
+	assert_true(preload("res://scripts/combat_rules.gd").entity_damage(captured, wall) >= 16.0, "converted villager receives Siegecraft against walls")
+	var priest: Dictionary = world.add_unit(2, "priest", Vector2(9, 8), false)
+	world.grant_technology(1, 22)
+	world.grant_technology(1, 20)
+	world.transfer_entity_ownership(priest, 1)
+	assert_float(priest["components"]["conversion"]["chance_multiplier"], 1.3, "captured priest receives existing Astrology")
+	assert_float(priest["components"]["conversion"]["recharge_rate"], 3.5, "captured priest immediately uses Fanaticism")
+	world.grant_technology(1, 18)
+	assert_float(priest["components"]["conversion"]["chance_multiplier"], 1.3, "later research does not apply Astrology twice")
+	assert_float(priest["attack_range"], 10.0, "captured priest ignores the new owner's Afterlife")
 
 
 func assert_role(catalog, worker: Dictionary, expected: Dictionary, enemy: bool) -> void:

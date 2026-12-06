@@ -43,7 +43,7 @@ func _retained_scene_rules(world, team: int) -> Dictionary:
 	# Availability rules use these same catalog/technology versions as the
 	# production/build-option services. Per-building validity and queue shape
 	# remain in the existing rule key. Stocks are repriced on every capture.
-	var signature := [world.get_instance_id(), world.entity_changes.epoch, world.cache_epoch, world.data_repository.get_instance_id(), world.data_repository.revision, world.technology_system.revision(team), team, world.civilization_by_team.get(team, 13), world.full_tech_tree_enabled]
+	var signature := [world.get_instance_id(), world.entity_changes.epoch, world.cache_epoch, world.data_repository.get_instance_id(), world.data_repository.revision, world.technology_system.revision(team), team, world.civilization_by_team.get(team, 13), world.full_tech_tree_enabled, world.can_build_town_center(team)]
 	if signature != scene_rule_signature:
 		scene_menu_counters["schema_rebuilds"] = int(scene_menu_counters.get("schema_rebuilds", 0)) + 1
 		scene_rule_signature = signature

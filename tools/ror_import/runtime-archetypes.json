@@ -204,7 +204,6 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "ranged"],
       "runtime": {
-        "production_replaced_by": "improved_bowman",
         "presentation_states": {
           "idle": {"asset_name": "archer_idle", "enemy_asset_name": "enemy_archer_idle", "graphic_field": "idle", "loop": true},
           "move": {"asset_name": "archer_move", "enemy_asset_name": "enemy_archer_move", "graphic_field": "move", "loop": true},

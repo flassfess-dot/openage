@@ -29,6 +29,7 @@ func _initialize() -> void:
 
 func verify_source_and_placement_contract(catalog) -> void:
 	var world = configured_world(catalog)
+	world.add_building(1100, "town_center", Vector2(16.5, 6.5), 1)
 	var dock_definition: Dictionary = catalog.runtime_catalog_data.get("archetypes", {}).get("dock", {})
 	var fishing_definition: Dictionary = catalog.runtime_catalog_data.get("archetypes", {}).get("fishing_boat", {})
 	var whale_definition: Dictionary = catalog.runtime_catalog_data.get("archetypes", {}).get("whale", {})
@@ -41,7 +42,7 @@ func verify_source_and_placement_contract(catalog) -> void:
 	assert_equal(whale.get("placement_domain"), "water", "Whale is constrained to water navigation cells")
 	assert_equal(catalog.resource_frame_info(whale, 1.0).get("asset_name"), "whale", "Whale resolves original animated presentation")
 	assert_equal(world.building_cost("dock", 1), {1: 85}, "Roman Dock applies the original 15 percent building discount")
-	assert_true(world.get_researched_technologies(1).has(90), "Stone Age initialization resolves original Dock connector 90")
+	assert_true(world.get_researched_technologies(1).has(90), "a completed Town Center resolves original Dock connector 90")
 	assert_true(world.is_object_available(1, 45), "Dock is source-enabled after its automatic connector")
 
 	var worker: Dictionary = world.add_unit(1, "villager", Vector2(9.5, 12.5), false)

@@ -28,11 +28,6 @@ class Repository extends RefCounted:
 	func runtime_metadata(kind: String) -> Dictionary:
 		return profiles[kind]["metadata"]
 
-class Technology extends RefCounted:
-	var researched: Dictionary = {}
-	func is_researched(_team: int, technology_id: int) -> bool:
-		return bool(researched.get(technology_id, false))
-
 class Visibility extends RefCounted:
 	var size := Vector2i.ONE
 	var states := PackedByteArray()
@@ -53,7 +48,6 @@ class Executor extends RefCounted:
 var navigation_grid
 var pathfinder
 var data_repository := Repository.new()
-var technology_system := Technology.new()
 var visibility_system := Visibility.new()
 var tick_pipeline := ProbeOwner.new()
 var building_placement_system
@@ -71,16 +65,12 @@ var gap_fallbacks: Dictionary = {}
 static func capture(world, team: int, kinds: Array) -> Dictionary:
 	var cache := _capture_cache(world, team)
 	var profiles: Dictionary = {}
-	var researched: Dictionary = {}
 	for kind_value in kinds:
 		var kind := String(kind_value)
 		var template := _profile_template(world, cache, kind)
 		if template.is_empty(): return {}
-		var metadata: Dictionary = template["metadata"]
-		var technology_id := int(metadata.get("required_technology_id", -1))
-		if technology_id >= 0:
-			researched[technology_id] = world.technology_system.is_researched(team, technology_id)
 		var profile := template.duplicate()
+		profile["unlocked"] = world.is_building_unlocked(team, kind)
 		profile["affordable"] = world.can_afford_resource_cost(team, world.building_cost(kind, team))
 		profile.make_read_only()
 		profiles[kind] = profile
@@ -136,7 +126,7 @@ static func capture(world, team: int, kinds: Array) -> Dictionary:
 			for cell in building.get("occupied_cells",[]):
 				wall_occupants[cell]=planner.grid.occupants(cell)
 		if not Data.freeze_detached(wall_occupants,0,false): return {}
-	return {"navigation": capture_build_topology(world, cache, planner), "gate_wall_occupants":wall_occupants, "native_enabled": planner.native_enabled, "profiles": profiles, "configured": world.data_repository.is_configured(), "researched": researched, "workers": workers, "buildings": structures, "mobile_cells": mobile_cells, "fog": world.get_fog_of_war().states_by_player[team].duplicate()}
+	return {"navigation": capture_build_topology(world, cache, planner), "gate_wall_occupants":wall_occupants, "native_enabled": planner.native_enabled, "profiles": profiles, "configured": world.data_repository.is_configured(), "workers": workers, "buildings": structures, "mobile_cells": mobile_cells, "fog": world.get_fog_of_war().states_by_player[team].duplicate()}
 
 
 static func calculate_queries(base: Dictionary, queries: Array, coordinator, tick: int, source_planner = null, probe = null) -> Array:
@@ -258,7 +248,6 @@ static func run(input: Dictionary, private_planner = null, static_audits = null)
 	task.map_size = task.navigation_grid.size
 	task.data_repository.profiles = base["profiles"]
 	task.data_repository.configured = bool(base["configured"])
-	task.technology_system.researched = base["researched"]
 	task.visibility_system.size = task.map_size
 	task.visibility_system.states = base["fog"]
 	task.units = base["workers"].duplicate()
@@ -319,6 +308,9 @@ func entity_is_worker(_unit: Dictionary) -> bool:
 
 func building_cost(kind: String, _team: int) -> Dictionary:
 	return {"affordable": data_repository.profiles[kind]["affordable"]}
+
+func is_building_unlocked(_team: int, kind: String) -> bool:
+	return bool(data_repository.profiles[kind]["unlocked"])
 
 func can_afford_resource_cost(_team: int, cost: Dictionary) -> bool:
 	return bool(cost["affordable"])

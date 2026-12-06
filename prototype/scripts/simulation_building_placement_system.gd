@@ -56,8 +56,7 @@ func can_place_foundation(team: int, kind: String, position: Vector2, mobile_occ
 	if world.data_repository.is_configured() and (not world.data_repository.has_archetype(kind) or world.data_repository.category(kind) != "building"):
 		world.last_build_failure = "unknown_building_type"
 		return false
-	var required_technology_id := int(world.data_repository.runtime_metadata(kind).get("required_technology_id", -1))
-	if required_technology_id >= 0 and not world.technology_system.is_researched(team, required_technology_id):
+	if not world.is_building_unlocked(team, kind):
 		world.last_build_failure = "building_unavailable"
 		return false
 	var footprint := Footprint.building(world.building_placement_stats(kind, int(placement_options.get("gate_axis", 0))), position)

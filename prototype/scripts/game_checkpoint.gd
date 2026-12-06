@@ -340,6 +340,23 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.resource_stockpiles_by_team = world.economy_system.resource_stockpiles_by_team
 	world.projectiles = world.combat_system.projectiles
 	world.resolved_projectiles = world.combat_system.resolved_projectiles
+	for unit in world.get_all_units_including_embarked():
+		world.worker_role_system.restore_mine_yield(unit)
+		world.combat_system.restore_captured_projectile(unit)
+	for building in world.buildings:
+		world.combat_system.restore_captured_projectile(building)
+	# Older checkpoints did not record the DAT technology-count resource.
+	for team in world.technology_system.team_states:
+		if world.resource_stockpiles_by_team.get(team, {}).has(21):
+			continue
+		var count := 0
+		for technology_id in world.technology_system.researched_ids(team):
+			for effect in world.technology_system.effect_commands(technology_id):
+				if int(effect["type_id"]) == 1 and int(effect["attr_a"]) == 21:
+					count += int(effect["attr_d"])
+		if count > 0:
+			world.technology_system.team_states[team]["rule_resources"][21] = float(count)
+			world.set_resource_amount(team, 21, count)
 	world.units_by_id.clear()
 	world.buildings_by_id.clear()
 	world.resource_nodes_by_id.clear()
@@ -365,7 +382,9 @@ static func restore(data: Dictionary, world, controller) -> bool:
 		list.clear()
 		for id in data["indices"].get(name, []):
 			if entities.has(id): list.append(entities[id])
+	world.production_system.town_centers.clear()
 	for building in world.buildings:
+		world.production_system.track_town_center(building)
 		building["components"]["production"]["queue"] = building["production_queue"]
 		if preload("res://scripts/tower_garrison.gd").is_tower(building):
 			preload("res://scripts/tower_garrison.gd").configure(building["components"])

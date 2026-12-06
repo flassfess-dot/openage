@@ -14,6 +14,42 @@ func _init(simulation_world) -> void:
 	world_ref = weakref(simulation_world)
 
 
+func effects_for(worker: Dictionary) -> Array:
+	if not bool(worker.get("technology_locked", false)):
+		return world.technology_system.persistent_entity_effects(int(worker.get("team", 0)))
+	if worker.has("captured_worker_effects"):
+		return worker["captured_worker_effects"]
+	# Older saves already record the source civilization and research at capture.
+	var effects: Array = []
+	var original_team := int(worker.get("conversion_origin_team", worker["team"]))
+	if not world.full_tech_tree_enabled:
+		var bonus_id := int(world.civilization_record(original_team).get("tech_tree_id", -1))
+		effects.append_array(world.object_catalog_data.get("effect_bundles", {}).get(str(bonus_id), {}).get("commands", []))
+	for tech in worker.get("components", {}).get("technology", {}).get("researched_ids", []):
+		effects.append_array(world.technology_system.effect_commands(int(tech)))
+	return effects
+
+
+func restore_mine_yield(worker: Dictionary) -> void:
+	var component: Dictionary = worker.get("components", {}).get("worker", {})
+	if component.has("harvest_multiplier") or int(worker.get("worker_role_source_unit_id", -1)) < 0:
+		return
+	var multiplier := _configure_harvest_multiplier(worker, component, component.get("commands", []))
+	if multiplier != 1.0:
+		worker["carry_capacity"] = float(worker["carry_capacity"]) * multiplier
+		worker["components"]["resource_carrier"]["capacity"] = worker["carry_capacity"]
+
+
+func _configure_harvest_multiplier(worker: Dictionary, component: Dictionary, commands: Array) -> float:
+	for task in commands:
+		var multiplier_id := int(task.get("resource_multiplier", -1))
+		if int(task.get("type", -1)) == 5 and multiplier_id >= 0:
+			var multiplier: float = world.technology_system.rule_resource_value(int(worker["team"]), multiplier_id, 1.0)
+			component["harvest_multiplier"] = multiplier
+			return multiplier
+	return 1.0
+
+
 func profile_for_resource(worker: Dictionary, resource: Dictionary) -> Dictionary:
 	# Borrow configuration only for this synchronous lookup; the selected profile
 	# below still owns a deep copy. Copying every task/resource profile first made
@@ -50,7 +86,7 @@ func expected_task_work_rate(worker: Dictionary, task_name: String) -> float:
 	if source.is_empty(): return fallback
 	var rate:=maxf(0.01,float(source.get("work_rate",1.0)))
 	var resolved_id:=int(source.get("unit_id",-1))
-	for effect_value in world.technology_system.persistent_entity_effects(int(worker.get("team",0))):
+	for effect_value in effects_for(worker):
 		var effect: Dictionary=effect_value
 		if int(effect.get("attr_c",-1))!=13 or not _effect_matches_source(effect,source,resolved_id): continue
 		var raw:=int(effect.get("type_id",-1))
@@ -169,7 +205,7 @@ func _mutate_apply_task_source(worker: Dictionary, source: Dictionary) -> void:
 	var role_source_id := int(source.get("unit_id", -1))
 	var work_rate := maxf(0.01, float(source.get("work_rate", 1.0)))
 	var capacity := maxf(0.0, float(source.get("resources", {}).get("capacity", 0.0)))
-	for command_value in world.technology_system.persistent_entity_effects(int(worker.get("team", 0))):
+	for command_value in effects_for(worker):
 		var command: Dictionary = command_value
 		if not _effect_matches_source(command, source, role_source_id):
 			continue
@@ -178,6 +214,7 @@ func _mutate_apply_task_source(worker: Dictionary, source: Dictionary) -> void:
 		match int(command.get("attr_c", -1)):
 			13: work_rate = maxf(0.01, _apply_effect_operator(work_rate, effect_type, float(command.get("attr_d", 0.0))))
 			14: capacity = maxf(0.0, _apply_effect_operator(capacity, effect_type, float(command.get("attr_d", 0.0))))
+	capacity *= _configure_harvest_multiplier(worker, worker_component, source.get("commands", []))
 	world.set_entity_field(worker, "gather_interval", 1.0 / work_rate)
 	world.set_entity_field(worker, "carry_capacity", capacity)
 	worker_component["work_rate"] = work_rate
@@ -245,5 +282,16 @@ func _mutate_apply_combat_source(worker: Dictionary, source: Dictionary) -> void
 	component["projectile_id"] = worker["projectile_id"]
 	component["frame_delay"] = int(source_combat.get("frame_delay", 0))
 	component["weapon_offset"] = source_combat.get("weapon_offset", [0.0, 0.0, 0.0]).duplicate()
+	for command in effects_for(worker):
+		var attribute := int(command.get("attr_c", -1))
+		if attribute not in [8, 9, 10, 11, 12, 15, 16] or not _effect_matches_source(command, source, int(source["unit_id"])):
+			continue
+		# The hunting spear has no wall/tower attack; Siegecraft offsets the
+		# -150 class on the villager's ordinary combat form.
+		if attribute == 9:
+			var attack_class := int(command["attr_d"]) >> 8
+			if not attacks.any(func(attack): return int(attack["type_id"]) == attack_class):
+				continue
+		world.apply_matched_attribute_effect(worker, command)
 	if bool(worker.get("combat_enabled", false)) != previous_combat_enabled and world != null:
 		world.mark_combat_roster_dirty()

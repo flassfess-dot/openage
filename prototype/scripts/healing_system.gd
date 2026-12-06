@@ -117,7 +117,11 @@ func rate_for(healer: Dictionary) -> float:
 	var rate := maxf(0.0, float(healing.get("base_rate", 0.0)))
 	var bonus_resource_id := int(healing.get("bonus_resource_id", -1))
 	if bonus_resource_id >= 0:
-		rate += maxf(0.0, float(world.get_resource_amount(int(healer.get("team", 0)), bonus_resource_id)))
+		# The RoR healing action multiplies by the current owner's Medicine
+		# resource when set. The DAT sets it to three on research completion.
+		var multiplier: float = world.technology_system.rule_resource_value(int(healer.get("team", 0)), bonus_resource_id)
+		if multiplier > 0.1:
+			rate *= multiplier
 	var equipment := preload("res://scripts/expedition.gd").bonus_damage(healer) if healer.has("service_weapon") else 0.0
 	return rate * maxf(0.0, float(healing.get("rate_multiplier", 1.0))) + equipment
 

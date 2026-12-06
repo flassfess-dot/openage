@@ -7,6 +7,36 @@ const Expedition := preload("res://scripts/expedition.gd")
 const RoRCommands := preload("res://scripts/commands.gd")
 const InputAdapter := preload("res://scripts/input_adapter.gd")
 const RESOURCE_NAMES := {0: "food", 1: "wood", 2: "stone", 3: "gold"}
+# Some help strings describe different numbers or effects from the classic
+# data2/empires.dat. Keep the localized names and correct those descriptions.
+const RESEARCH_HELP := {
+	"ru": {
+		19: "Позволяет обращать вражеских жрецов и здания. Стены, городские центры и чудеса света защищены от обращения.",
+		20: "Жрецы восстанавливают дополнительно 1,5 единицы веры в секунду. Требуется для легиона.",
+		21: "Удваивает здоровье жрецов.",
+		28: "Увеличивает скорость крестьян на 0,7 клетки в секунду. Требуется для колесниц.",
+		30: "Золотоискатели получают и переносят на 25% больше золота за рейс. Дань становится бесплатной.",
+		31: "Добавляет 75 единиц пищи на каждую ферму.",
+		34: "Увеличивает здоровье кавалерии, конных лучников, колесниц и всадников на верблюдах на 15%. Требуется для боевых колесниц.",
+		35: "Увеличивает дальность осадных орудий и осадных кораблей на 2 клетки. Требуется для джаггернаута.",
+		80: "Добавляет 75 единиц пищи на каждую ферму.",
+		112: "Ускоряет работу строителей на 50% и увеличивает здоровье зданий и стен на 20%.",
+		113: "Увеличивает скорость воинов академии на 0,25 клетки в секунду. Требуется для центуриона.",
+		114: "Позволяет видеть разведанную союзниками карту и то, что сейчас находится в их поле зрения.",
+		119: "Жрецы восстанавливают здоровье раненых отрядов втрое быстрее.",
+		120: "Позволяет пожертвовать жрецом во время обращения, чтобы сразу получить вражеский отряд. На жрецов противника не действует.",
+	},
+	"en": {
+		20: "Priests recover an additional 1.5 faith per second. Required for Legion.",
+		28: "Increases villager speed by 0.7 tiles per second. Required for chariots.",
+		30: "Mines yield 25% extra gold and tributes are free.",
+		31: "Adds 75 food to each farm.",
+		80: "Adds 75 food to each farm.",
+		112: "Builders work 50% faster. Buildings and walls have 20% more hit points.",
+		113: "Academy units move 0.25 tiles per second faster. Required for Centurion.",
+		119: "Triples the rate at which priests heal wounded units.",
+	},
+}
 const FORMATIONS := [
 	{"id": "LINE", "label": "Линия", "hotkey": "F5"},
 	{"id": "RECTANGLE", "label": "Каре", "hotkey": "F6"},
@@ -24,7 +54,6 @@ const STANCE_LABELS_RU := {
 const HIDDEN_COMMAND_REASONS := {
 	"building_unavailable": true,
 	"unit_unavailable": true,
-	"unit_replaced": true,
 	"unknown_unit_type": true,
 	"wrong_production_location": true,
 	"invalid_production_building": true,
@@ -793,16 +822,9 @@ func _technology_description(technology_id: int, locale: String, building: Dicti
 	if localization != null and description_id > 0:
 		var text := String(localization.text(description_id, locale)).strip_edges()
 		if not text.begins_with("["): lines.append(text)
-	# The original Russian localization mistranslates these effects (HP as
-	# attack/range, and shared sight as shared research). Follow the DAT rules.
-	if locale == "ru":
-		var corrections := {
-			21: "Удваивает здоровье жрецов, помогая им пережить нападение.",
-			34: "Увеличивает здоровье кавалерии, конных лучников, колесниц и всадников на верблюдах на 15%. Необходимо для боевых колесниц.",
-			112: "Ускоряет строительство на 33% и увеличивает здоровье зданий и стен на 20%.",
-			114: "Открывает общий обзор и исследованную карту союзников. Позволяет видеть происходящее у союзников.",
-		}
-		if corrections.has(technology_id): lines = PackedStringArray([corrections[technology_id]])
+	var corrections: Dictionary = RESEARCH_HELP.get(locale, {})
+	if corrections.has(technology_id):
+		lines = PackedStringArray([corrections[technology_id]])
 	if technology_id in [101, 102, 103]:
 		lines.append("Открывает здания, войска и исследования следующей эпохи, доступные вашей цивилизации." if locale == "ru" else "Unlocks the next age's buildings, troops and technologies available to your civilization.")
 	var bundle: Dictionary = object_catalog.get("effect_bundles", {}).get(str(record.get("effect_bundle_id", -1)), {})
@@ -811,7 +833,7 @@ func _technology_description(technology_id: int, locale: String, building: Dicti
 		if type_id != 3 and not (type_id == 2 and int(effect.get("attr_b", 0)) == 1): continue
 		var new_id := int(effect.get("attr_b", -1)) if type_id == 3 else int(effect.get("attr_a", -1))
 		var source := _technology_object(new_id, civilization_id)
-		if source.is_empty(): continue
+		if source.is_empty() or int(source.get("unit_type", 0)) == 60: continue
 		var name := String(localization.text(int(source.get("language", {}).get("name_id", -1)), locale)) if localization != null else ""
 		var is_building := int(source.get("unit_type", 0)) == 80
 		if type_id == 3:

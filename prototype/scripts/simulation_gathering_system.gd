@@ -485,7 +485,6 @@ func gather(resource_id: int, worker: Dictionary) -> float:
 	var remaining_capacity := maxf(0.0, capacity - float(worker["carried_amount"]))
 	if remaining_capacity <= 0.0:
 		return 0.0
-	var amount := minf(1.0, minf(float(resource["amount"]), remaining_capacity))
 	var resource_type_id: int
 	if resource.has("resource_type_id"):
 		resource_type_id = int(resource["resource_type_id"])
@@ -497,7 +496,17 @@ func gather(resource_id: int, worker: Dictionary) -> float:
 	if carried_type >= 0 and carried_type != resource_type_id and float(worker["carried_amount"]) > 0.0:
 		return 0.0
 	var amount_before := int(resource["amount"])
-	simulation_world.set_entity_field(resource, "amount", maxi(0, amount_before - int(amount)))
+	var yield_factor := float(worker["components"]["worker"].get("harvest_multiplier", 1.0))
+	if yield_factor <= 0.0:
+		return 0.0
+	var available := float(amount_before) - float(resource.get("fraction_harvested", 0.0))
+	var taken := minf(1.0, minf(available, remaining_capacity / yield_factor))
+	var amount := taken * yield_factor
+	var left := maxf(0.0, available - taken)
+	var remaining := ceili(snappedf(left, 0.000001))
+	simulation_world.set_entity_field(resource, "amount", remaining)
+	if left != float(remaining) or resource.has("fraction_harvested"):
+		simulation_world.set_entity_field(resource, "fraction_harvested", maxf(0.0, float(remaining) - left))
 	simulation_world.set_entity_field(worker, "carried_amount", float(worker["carried_amount"]) + amount)
 	simulation_world.set_entity_field(worker, "carried_resource_type_id", resource_type_id)
 	if simulation_world.capture_domain_events:
@@ -541,11 +550,13 @@ func advance_falling_trees(delta: float) -> void:
 
 
 func deposit_carried_resources(worker: Dictionary) -> int:
-	var amount := maxi(0, roundi(float(worker["carried_amount"])))
+	var cargo := maxf(0.0, float(worker["carried_amount"]))
+	var amount := 0
 	var team := int(worker["team"])
 	var resource_type_id := int(worker["carried_resource_type_id"])
 	if resource_type_id >= 0:
-		world.economy_system.change_resource_amount(team, resource_type_id, amount, "income")
+		var previous: int = world.economy_system.get_resource_amount(team, resource_type_id)
+		amount = world.economy_system.change_resource_amount(team, resource_type_id, cargo, "income") - previous
 	if amount > 0 and world.capture_domain_events:
 		world.emit_domain_event("resources_deposited", {
 			"worker_id": int(worker["id"]),

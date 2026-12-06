@@ -41,10 +41,12 @@ func set_resource_amount(team: int, resource_id: int, amount: int) -> void:
 	resource_stockpiles_by_team[team][resource_id] = maxi(0, amount)
 
 
-func change_resource_amount(team: int, resource_id: int, delta: int, reason: String = "other") -> int:
+func change_resource_amount(team: int, resource_id: int, delta: float, reason: String = "other") -> int:
 	var previous := get_resource_amount(team, resource_id)
-	var updated := previous + delta
-	set_resource_amount(team, resource_id, updated)
+	var precise := maxf(0.0, float(resource_stockpiles_by_team.get(team, {}).get(resource_id, 0)) + delta)
+	set_resource_amount(team, resource_id, floori(precise))
+	if precise != floorf(precise):
+		resource_stockpiles_by_team[team][resource_id] = precise
 	var applied := get_resource_amount(team, resource_id) - previous
 	if applied != 0 and resource_id >= 0 and resource_id < 4:
 		if not resource_ledger_by_team.has(team): resource_ledger_by_team[team] = {"sequence":0,"income":[0,0,0,0],"spent":[0,0,0,0],"refund":[0,0,0,0],"other_in":[0,0,0,0],"other_out":[0,0,0,0]}

@@ -292,7 +292,7 @@ static func economic_production_options(world, building: Dictionary, team: int) 
 	if not queue.is_empty():
 		# The economic planner can only extend a unit queue with the same kind.
 		var option: Dictionary = world.get_unit_production_availability(building_id, team, String(queue[0].get("kind", "")))
-		return {"train": [option] if String(option.get("reason", "")) not in ["unit_replaced", "unit_unavailable"] else [], "research": []}
+		return {"train": [option] if String(option.get("reason", "")) != "unit_unavailable" else [], "research": []}
 	return {"train": world.get_unit_production_options(building_id, team), "research": world.get_research_options(building_id, team)}
 
 

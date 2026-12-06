@@ -104,6 +104,7 @@ func check_building_selection_envelopes_do_not_overlap(catalog) -> void:
 
 func check_storage_pit_on_forest_floor(catalog) -> void:
 	var world = configured_world(catalog)
+	world.add_building(700, "town_center", Vector2(6, 6), 1)
 	world.set_terrain_catalog(catalog.terrain_catalog_data)
 	var terrain_ids: Array[int] = []
 	terrain_ids.resize(world.map_size.x * world.map_size.y)
@@ -147,6 +148,7 @@ func check_repeated_houses(catalog) -> void:
 
 func check_plateau_edge(catalog) -> void:
 	var world = configured_world(catalog)
+	world.add_building(700, "town_center", Vector2(6, 6), 1)
 	var levels: Array[int] = []
 	var terrain: Array[int] = []
 	terrain.resize(40 * 40)

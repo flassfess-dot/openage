@@ -28,6 +28,7 @@ var option_template_cache: Dictionary = {}
 const MAX_SPAWN_GEOMETRY_ENTRIES := 128
 var spawn_geometry_cache_enabled := true
 var spawn_geometry_cache: Dictionary = {}
+var town_centers: Dictionary = {}
 
 
 func _init(simulation_world) -> void:
@@ -36,6 +37,7 @@ func _init(simulation_world) -> void:
 
 func reset() -> void:
 	spawn_geometry_cache.clear()
+	town_centers.clear()
 	next_order_id = 1
 	last_production_failure = ""
 	last_research_failure = ""
@@ -75,7 +77,7 @@ func _research_ids_for(lineage: Array) -> Array:
 		for id_value in world.object_catalog_data.get("technologies", {}):
 			var technology_id := int(id_value)
 			var record: Dictionary = world.technology_system.technology(technology_id)
-			if int(record.get("language", {}).get("name_id", 0)) <= 0 or float(record.get("research_time", 0.0)) <= 0.0:
+			if not world.technology_system.is_player_research(record):
 				continue
 			var location := int(record.get("research_location_id", -1))
 			if not research_ids_by_location.has(location):
@@ -100,9 +102,16 @@ func _options_for_lineage(by_location: Dictionary, lineage: Array) -> Array:
 func register_building(building_id: int) -> void:
 	building_order_by_id[building_id] = next_building_order
 	next_building_order += 1
+	track_town_center(world.find_building(building_id))
+
+
+func track_town_center(building: Dictionary) -> void:
+	if building["kind"] == "town_center":
+		town_centers[building["id"]] = building
 
 
 func unregister_building(building_id: int) -> void:
+	town_centers.erase(building_id)
 	spawn_geometry_cache.erase(building_id)
 	active_building_ids.erase(building_id)
 	building_order_by_id.erase(building_id)
@@ -129,7 +138,7 @@ func production_building_for(team: int, kind: String = "") -> Variant:
 		var building_id := int(building.get("id", -1))
 		if int(building.get("team", 0)) != team or float(building.get("hp", 0.0)) <= 0.0 or String(building.get("state", "complete")) != "complete" or building_id >= selected_id:
 			continue
-		if not kind.is_empty() and _production_target_failure(building, team, kind) != "":
+		if not _can_use_captured_building(building, team) or (not kind.is_empty() and _production_target_failure(building, team, kind) != ""):
 			continue
 		selected = building
 		selected_id = building_id
@@ -179,14 +188,14 @@ func unit_availability(building_id: int, team: int, kind: String) -> Dictionary:
 
 func unit_options(building_id: int, team: int) -> Array:
 	var building: Variant = world.find_building(building_id)
-	if building == null or not world.data_repository.is_configured():
+	if building == null or not world.data_repository.is_configured() or not _can_use_captured_building(building, team):
 		return []
 	var lineage: Array = building.get("unit_lineage", [int(building.get("source_unit_id", -1))])
 	var civilization_id := int(world.civilization_by_team.get(team, 13))
 	var result: Array = []
 	for alias in _unit_aliases_for(lineage, civilization_id):
 		var option := _unit_availability(building, team, alias)
-		if String(option.get("reason", "")) in ["unit_replaced", "unit_unavailable"]:
+		if String(option.get("reason", "")) == "unit_unavailable":
 			continue
 		result.append(option)
 	result.sort_custom(func(left, right): return String(left.get("kind", "")) < String(right.get("kind", "")))
@@ -197,6 +206,9 @@ func _unit_availability(building: Variant, team: int, kind: String) -> Dictionar
 	var result: Dictionary = _unit_option_header(team, kind).duplicate(true)
 	if building == null or int(building.get("team", 0)) != team or String(building.get("state", "complete")) != "complete" or float(building.get("hp", 0.0)) <= 0.0:
 		result["reason"] = "invalid_production_building"
+		return result
+	if not _can_use_captured_building(building, team):
+		result["reason"] = "unit_unavailable"
 		return result
 	var details := _unit_option_details(building, team, kind)
 	if not String(details["reason"]).is_empty():
@@ -226,16 +238,11 @@ func _production_target_failure(building: Dictionary, team: int, kind: String) -
 	var civilization_id := int(world.civilization_by_team.get(team, 13))
 	var expected_location: int = repository.train_location_unit_id(kind, civilization_id)
 	var lineage: Array = building.get("unit_lineage", [int(building.get("source_unit_id", -1))])
-	if expected_location >= 0 and not lineage.has(expected_location):
+	if expected_location < 0 or not lineage.has(expected_location):
 		return "wrong_production_location"
 	var source_unit_id := int(repository.identifiers(kind).get("source_unit_id", -1))
 	if source_unit_id >= 0 and not world.is_object_available(team, source_unit_id):
 		return "unit_unavailable"
-	var replacement_alias := String(repository.runtime_metadata(kind).get("production_replaced_by", ""))
-	if not replacement_alias.is_empty():
-		var replacement_source_id := int(repository.identifiers(replacement_alias).get("source_unit_id", -1))
-		if replacement_source_id >= 0 and world.is_object_available(team, replacement_source_id):
-			return "unit_replaced"
 	return ""
 
 
@@ -281,7 +288,7 @@ func research_availability(building_id: int, team: int, technology_id: int) -> D
 
 func research_options(building_id: int, team: int, include_locked: bool = false) -> Array:
 	var building: Variant = world.find_building(building_id)
-	if building == null:
+	if building == null or not _can_use_captured_building(building, team):
 		return []
 	var lineage: Array = building.get("unit_lineage", [int(building.get("source_unit_id", -1))])
 	var ids := _research_ids_for(lineage)
@@ -292,8 +299,6 @@ func research_options(building_id: int, team: int, include_locked: bool = false)
 			continue
 		var record: Dictionary = world.technology_system.technology(technology_id)
 		if not lineage.has(int(record.get("research_location_id", -1))):
-			continue
-		if int(record.get("language", {}).get("name_id", 0)) <= 0 or float(record.get("research_time", 0.0)) <= 0.0:
 			continue
 		var rule_reason: String = _research_option_details(team, technology_id, int(record.get("research_location_id", -1)))["reason"]
 		if rule_reason in ["already_researched", "technology_disabled"]:
@@ -315,7 +320,13 @@ func _research_availability(building: Variant, team: int, technology_id: int) ->
 	if building == null or int(building.get("team", 0)) != team or String(building.get("state", "complete")) != "complete" or float(building.get("hp", 0.0)) <= 0.0:
 		result["reason"] = "invalid_research_building"
 		return result
+	if not _can_use_captured_building(building, team):
+		result["reason"] = "invalid_research_building"
+		return result
 	var record: Dictionary = world.technology_system.technology(technology_id)
+	if not world.technology_system.is_player_research(record):
+		result["reason"] = "unknown_technology"
+		return result
 	var expected_location := int(record.get("research_location_id", -1))
 	var lineage: Array = building.get("unit_lineage", [int(building.get("source_unit_id", -1))])
 	if expected_location >= 0 and not lineage.has(expected_location):
@@ -336,6 +347,13 @@ func _research_availability(building: Variant, team: int, technology_id: int) ->
 		return result
 	result["accepted"] = true
 	return result
+
+
+func _can_use_captured_building(building: Dictionary, team: int) -> bool:
+	if not building.has("conversion_origin_team"):
+		return true
+	var completed_id: int = world.data_repository.completion_technology_id(building["kind"], world.civilization_by_team.get(team, 13))
+	return completed_id < 0 or world.technology_system.is_researched(team, completed_id)
 
 
 func update(delta: float) -> void:

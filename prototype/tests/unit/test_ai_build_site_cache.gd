@@ -35,6 +35,7 @@ func fixture():
 	world.set_runtime_catalog(catalog.runtime_catalog_data)
 	for resource_type in range(4):
 		world.set_resource_amount(1, resource_type, 1000)
+	world.add_building(900, "town_center", Vector2(4, 4), 1)
 	world.add_unit(1, "villager", Vector2(10.5, 10.5), false)
 	for y in range(32):
 		for x in range(32):
@@ -73,6 +74,7 @@ func test_mobile_affordability_and_exploration() -> void:
 	first["house"].clear()
 	check(world.get_cached_local_build_sites(1, ["house"], 40, 1200, 1, 12, preferred, ["house"]).get("house", []) == [target], "published site arrays cannot corrupt cached results")
 	var blocker: Dictionary = world.add_unit(1, "clubman", target, false)
+	world.set_entity_field(blocker, "speed", 0.0)
 	check(world.get_cached_local_build_sites(1, ["house"], 60, 1200, 1, 12, preferred, ["house"]).is_empty(), "moving unit occupancy invalidates a positive result")
 	world.set_entity_field(blocker, "pos", Vector2(27.5, 27.5))
 	check(not world.get_cached_local_build_sites(1, ["house"], 80, 1200, 1, 12, preferred, ["house"]).is_empty(), "vacating a site invalidates a negative result")
@@ -106,7 +108,7 @@ func test_priority_search() -> void:
 	var sites := Snapshot.requested_build_sites(world, 20, 1, ["house", "barracks", "dock"], options, workers, [])
 	check(sites.keys() == ["house"] and world.queries == [["house"]], "first usable priority avoids preparing unused lower priorities")
 	world.queries.clear()
-	options["preferred_build_sites"] = {"house": [Vector2(10.5, 10.5)]}
+	options["preferred_build_sites"] = {"house": [Vector2(4, 4)]}
 	options["strict_preferred_build_site_kinds"] = ["house"]
 	sites = Snapshot.requested_build_sites(world, 40, 1, ["house", "barracks"], options, workers, [])
 	check(sites.has("barracks"), "failed high-priority placement still tries the next useful kind")

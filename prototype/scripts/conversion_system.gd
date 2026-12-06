@@ -126,7 +126,9 @@ func validate_target(converter: Dictionary, target: Variant, require_faith: bool
 	if world.are_teams_allied(converter_team, target_team):
 		return "friendly_target"
 	var source_unit_id := int(target.get("source_unit_id", -1))
-	if source_unit_id in [109, 276] or world.entity_has_behavior_tag(target, "wonder"):
+	# The original conversion command excludes walls, Town Centers, Wonders,
+	# artifacts and ruins. The Bronze Town Center has its own DAT record.
+	if source_unit_id in [71, 109, 158, 159, 163, 276] or String(target.get("kind", "")) == "wall" or world.entity_has_behavior_tag(target, "wonder"):
 		return "conversion_immune"
 	var target_is_building: bool = world.find_building(int(target.get("id", -1))) != null
 	if (target_is_building or is_converter(target)) and not world.technology_system.is_researched(converter_team, MONOTHEISM_TECHNOLOGY_ID):

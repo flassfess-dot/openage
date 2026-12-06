@@ -52,12 +52,17 @@ func tribute_tax(team: int) -> float:
 func trade_profit_multiplier(team: int) -> float:
 	# RoR's Palmyran trade bonus is a civilization rule, not a distance rule.
 	# Keep the identity here so TradeSystem never needs civilization IDs.
-	var civilization_id := int(_state(team).get("civilization_id", -1))
-	return 2.0 if civilization_id == 15 else 1.0
+	var state := _state(team)
+	return 2.0 if int(state.get("civilization_id", -1)) == 15 and state.get("civilization_bonuses_enabled", true) else 1.0
 
 
-func set_team_civilization(team: int, civilization_id: int) -> void:
-	_state(team)["civilization_id"] = civilization_id
+func set_team_civilization(team: int, civilization_id: int, bonuses_enabled: bool = true) -> void:
+	var state := _state(team)
+	state["civilization_id"] = civilization_id
+	if bonuses_enabled:
+		state.erase("civilization_bonuses_enabled")
+	else:
+		state["civilization_bonuses_enabled"] = false
 	_touch_team(team)
 
 
@@ -78,6 +83,10 @@ func technology(technology_id: int) -> Dictionary:
 	return catalog.get("technologies", {}).get(String.num_int64(technology_id), {})
 
 
+func is_player_research(record: Dictionary) -> bool:
+	return int(record.get("research_location_id", -1)) >= 0 and int(record.get("research_time", 0)) > 0 and int(record.get("language", {}).get("name_id", 0)) > 0
+
+
 func effect_commands(technology_id: int) -> Array:
 	var record := technology(technology_id)
 	var bundle_id := int(record.get("effect_bundle_id", -1))
@@ -86,17 +95,13 @@ func effect_commands(technology_id: int) -> Array:
 	return catalog.get("effect_bundles", {}).get(String.num_int64(bundle_id), {}).get("commands", []).duplicate(true)
 
 
-func apply_effect_bundle(team: int, effect_bundle_id: int, allow_technology_disables: bool = true) -> Array:
+func apply_effect_bundle(team: int, effect_bundle_id: int) -> Array:
 	if effect_bundle_id < 0:
 		return []
 	var commands: Array = catalog.get("effect_bundles", {}).get(String.num_int64(effect_bundle_id), {}).get("commands", []).duplicate(true)
-	var applied: Array = []
 	for command_value in commands:
-		if not allow_technology_disables and int(command_value.get("type_id", -1)) == 102:
-			continue
 		_register_persistent_effect(team, command_value)
-		applied.append(command_value)
-	return applied
+	return commands
 
 
 func is_researched(team: int, technology_id: int) -> bool:
@@ -113,21 +118,7 @@ func prerequisites_met(team: int, technology_id: int) -> bool:
 
 func direct_prerequisites_met(team: int, technology_id: int) -> bool:
 	var record := technology(technology_id)
-	if record.is_empty():
-		return false
-	var required_count := maxi(0, int(record.get("required_technology_count", 0)))
-	if required_count == 0:
-		return true
-	var satisfied := 0
-	var valid := 0
-	for value in record.get("required_technology_ids", []):
-		var requirement_id := int(value)
-		if requirement_id < 0:
-			continue
-		valid += 1
-		if _requirement_satisfied(team, requirement_id, {}):
-			satisfied += 1
-	return satisfied >= mini(required_count, valid)
+	return not record.is_empty() and _requirements_met(team, record, {}, false)
 
 
 func can_research(team: int, technology_id: int, research_location_id: int = -1) -> String:
@@ -143,7 +134,9 @@ func can_research(team: int, technology_id: int, research_location_id: int = -1)
 	var expected_location := int(record.get("research_location_id", -1))
 	if research_location_id >= 0 and expected_location >= 0 and research_location_id != expected_location:
 		return "wrong_research_location"
-	if not direct_prerequisites_met(team, technology_id):
+	if not _requirements_met(team, record, {}, false):
+		if is_player_research(record) and not _requirements_met(team, record, {}, true):
+			return "technology_disabled"
 		return "missing_prerequisites"
 	return ""
 
@@ -211,7 +204,7 @@ func available_technology_ids(team: int, research_location_id: int = -1) -> Arra
 	for key in catalog.get("technologies", {}):
 		var technology_id := int(key)
 		var record: Dictionary = catalog["technologies"][key]
-		if int(record.get("research_location_id", -1)) < 0:
+		if not is_player_research(record):
 			continue
 		if research_location_id >= 0 and int(record.get("research_location_id", -1)) != research_location_id:
 			continue
@@ -279,39 +272,39 @@ func is_object_enabled(team: int, object_id: int, catalog_default: bool = true) 
 
 func starting_technology_ids(team: int, maximum_completed_age: int) -> Array[int]:
 	var result: Array[int] = []
+	var satisfied := {}
+	var pending: Array[int] = []
 	for key in catalog.get("technologies", {}):
 		var technology_id := int(key)
-		if technology_id in AGE_TECHNOLOGY_IDS or is_technology_disabled(team, technology_id):
+		if is_technology_disabled(team, technology_id):
 			continue
 		var record: Dictionary = catalog["technologies"][key]
-		if int(record.get("technology_type", 0)) == 0:
-			continue
-		if int(record.get("research_location_id", -1)) < 0:
-			continue
-		if int(record.get("language", {}).get("name_id", 0)) <= 0:
-			continue
-		if _required_age(technology_id, {}) <= maximum_completed_age:
+		if technology_id in AGE_TECHNOLOGY_IDS:
+			if technology_id <= maximum_completed_age:
+				satisfied[technology_id] = true
+		elif int(record.get("research_location_id", -1)) < 0 and int(record.get("required_technology_count", 0)) == 0:
+			# Prior-age research is granted even when its building has yet to be constructed.
+			satisfied[technology_id] = true
+		elif int(record.get("language", {}).get("name_id", 0)) > 0 and int(record.get("research_location_id", -1)) >= 0:
+			pending.append(technology_id)
+	pending.sort()
+	while not pending.is_empty():
+		var remaining: Array[int] = []
+		for technology_id in pending:
+			var record := technology(technology_id)
+			var count := 0
+			for requirement in record.get("required_technology_ids", []):
+				if satisfied.has(int(requirement)):
+					count += 1
+			if count < int(record.get("required_technology_count", 0)):
+				remaining.append(technology_id)
+				continue
+			satisfied[technology_id] = true
 			result.append(technology_id)
-	result.sort()
+		if remaining.size() == pending.size():
+			break
+		pending = remaining
 	return result
-
-
-func _required_age(technology_id: int, visiting: Dictionary) -> int:
-	if technology_id in AGE_TECHNOLOGY_IDS:
-		return technology_id
-	if visiting.has(technology_id):
-		return 100
-	var record := technology(technology_id)
-	if record.is_empty():
-		return 100
-	visiting[technology_id] = true
-	var required_age := 100
-	for value in record.get("required_technology_ids", []):
-		var requirement_id := int(value)
-		if requirement_id >= 0:
-			required_age = maxi(required_age, _required_age(requirement_id, visiting))
-	visiting.erase(technology_id)
-	return required_age
 
 
 func current_age(team: int) -> int:
@@ -344,29 +337,36 @@ func technology_name_id(technology_id: int) -> int:
 	return int(technology(technology_id).get("language", {}).get("name_id", 0))
 
 
-func _requirement_satisfied(team: int, technology_id: int, visiting: Dictionary) -> bool:
+func _requirement_satisfied(team: int, technology_id: int, visiting: Dictionary, allow_future: bool = false) -> bool:
 	if is_researched(team, technology_id):
 		return true
-	if visiting.has(technology_id):
+	if visiting.has(technology_id) or is_technology_disabled(team, technology_id):
 		return false
 	var record := technology(technology_id)
-	if record.is_empty() or int(record.get("technology_type", -1)) != 0:
+	# Only an empty-effect logical connector (e.g. two Stone Age buildings)
+	# can be inferred. A building's completion technology must actually fire.
+	if record.is_empty():
 		return false
+	if not allow_future and (int(record.get("technology_type", -1)) != 0 or int(record.get("effect_bundle_id", -1)) >= 0):
+		return false
+	visiting[technology_id] = true
+	var met := _requirements_met(team, record, visiting, allow_future)
+	visiting.erase(technology_id)
+	return met
+
+
+func _requirements_met(team: int, record: Dictionary, visiting: Dictionary, allow_future: bool) -> bool:
 	var required_count := maxi(0, int(record.get("required_technology_count", 0)))
 	if required_count == 0:
 		return true
-	visiting[technology_id] = true
 	var satisfied := 0
-	var valid := 0
 	for value in record.get("required_technology_ids", []):
 		var child_id := int(value)
-		if child_id < 0:
-			continue
-		valid += 1
-		if _requirement_satisfied(team, child_id, visiting.duplicate()):
+		if child_id >= 0 and _requirement_satisfied(team, child_id, visiting, allow_future):
 			satisfied += 1
-	visiting.erase(technology_id)
-	return satisfied >= mini(required_count, valid)
+			if satisfied >= required_count:
+				return true
+	return false
 
 
 func _register_persistent_effect(team: int, command_value: Variant) -> void:
