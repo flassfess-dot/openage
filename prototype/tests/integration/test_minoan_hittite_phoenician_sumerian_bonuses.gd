@@ -218,8 +218,10 @@ func farms(initial_yield: int) -> void:
 	var first: Dictionary = world.add_building(2000, "farm", Vector2(20, 42), 1)
 	var worker: Dictionary = world.add_unit(1, "villager", Vector2(20, 44), false)
 	near(first.amount, initial_yield, "civilization's planted farm")
+	near(world.gather(first.id, worker), 0.0, "freshly planted food has yet to ripen")
+	world.advance(3.0, 1, 2)
 	world.assign_command_gather([worker], first.id)
-	world.gather(first.id, worker)
+	near(world.gather(first.id, worker), 1.0, "one unit of mature food collected")
 	near(first.amount, initial_yield - 1, "farm after one harvest")
 	for index in range(3):
 		var planting: Dictionary = world.add_building(2001 + index, "farm", Vector2(26 + index * 6, 42), 1, false)
