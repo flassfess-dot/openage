@@ -11,6 +11,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "worker", "combatant"],
       "runtime": {
+        "source_variant_unit_ids": [230, 231],
         "train_location_unit_id": 109,
         "worker_resource_profiles": {
           "0": {"role_name": "forage", "role_source_unit_id": 120, "idle_state": "forager_idle", "move_state": "forager_move", "work_state": "forager_work", "carry_state": "forager_carry", "death_state": "forager_death", "corpse_state": "forager_corpse"},
@@ -19,6 +20,7 @@
           "3": {"role_name": "gold_mine", "role_source_unit_id": 251, "idle_state": "gold_miner_idle", "move_state": "miner_move", "work_state": "miner_work", "carry_state": "gold_miner_carry", "death_state": "miner_death", "corpse_state": "miner_corpse"}
         },
         "worker_task_profiles": {
+          "explore": {"role_name": "explore", "role_source_unit_id": 127},
           "build": {
             "role_name": "build",
             "role_source_unit_id": 118,
@@ -163,6 +165,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "melee"],
       "runtime": {
+        "source_variant_unit_ids": [63, 227, 229, 298, 378],
         "presentation_states": {
           "idle": {"asset_name": "short_swordsman_idle", "enemy_asset_name": "enemy_short_swordsman_idle", "graphic_field": "idle", "loop": true},
           "move": {"asset_name": "short_swordsman_move", "enemy_asset_name": "enemy_short_swordsman_move", "graphic_field": "move", "loop": true},
@@ -204,6 +207,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "ranged"],
       "runtime": {
+        "source_variant_unit_ids": [234, 236, 248, 274, 386, 394, 398],
         "presentation_states": {
           "idle": {"asset_name": "archer_idle", "enemy_asset_name": "enemy_archer_idle", "graphic_field": "idle", "loop": true},
           "move": {"asset_name": "archer_move", "enemy_asset_name": "enemy_archer_move", "graphic_field": "move", "loop": true},
@@ -222,6 +226,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "ranged"],
       "runtime": {
+        "source_variant_unit_ids": [58],
         "presentation_states": {
           "idle": {"asset_name": "improved_bowman_idle", "enemy_asset_name": "enemy_improved_bowman_idle", "graphic_field": "idle", "loop": true},
           "move": {"asset_name": "improved_bowman_move", "enemy_asset_name": "enemy_improved_bowman_move", "graphic_field": "move", "loop": true},
@@ -337,6 +342,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "melee", "cavalry"],
       "runtime": {
+        "source_variant_unit_ids": [62, 233, 239, 240, 241, 376, 379, 381],
         "source_mapping_excluded_ids": [283],
         "presentation_states": {
           "idle": {"asset_name": "cavalry_idle", "enemy_asset_name": "enemy_cavalry_idle", "graphic_field": "idle", "loop": true},
@@ -372,6 +378,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "ranged", "cavalry"],
       "runtime": {
+        "source_variant_unit_ids": [237, 372, 397],
         "presentation_states": {
           "idle": {"asset_name": "horse_archer_idle", "enemy_asset_name": "enemy_horse_archer_idle", "graphic_field": "idle", "loop": true},
           "move": {"asset_name": "horse_archer_move", "enemy_asset_name": "enemy_horse_archer_move", "graphic_field": "move", "loop": true},
@@ -417,6 +424,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "melee", "cavalry", "elephant"],
       "runtime": {
+        "source_variant_unit_ids": [375],
         "source_mapping_excluded_ids": [345],
         "presentation_states": {
           "idle": {"asset_name": "war_elephant_idle", "enemy_asset_name": "enemy_war_elephant_idle", "graphic_field": "idle", "loop": true},
@@ -499,6 +507,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "melee", "cavalry", "chariot"],
       "runtime": {
+        "source_variant_unit_ids": [78],
         "presentation_states": {
           "idle": {"asset_name": "chariot_idle", "enemy_asset_name": "enemy_chariot_idle", "graphic_field": "idle", "loop": true},
           "move": {"asset_name": "chariot_move", "enemy_asset_name": "enemy_chariot_move", "graphic_field": "move", "loop": true},
@@ -526,6 +535,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "converter", "healer", "religious"],
       "runtime": {
+        "source_variant_unit_ids": [81, 228, 245],
         "conversion": {
           "base_success_chance": 0.3,
           "minimum_chants": 3,
@@ -631,6 +641,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "naval", "transport"],
       "runtime": {
+        "source_variant_unit_ids": [292],
         "cargo": {"enabled": true, "allowed_domains": ["land"]},
         "presentation_states": {
             "idle": {"asset_name": "transport_hull", "enemy_asset_name": "enemy_transport_hull", "graphic_id": 51, "loop": true, "composite_parts": [{"asset_name": "transport_sail", "enemy_asset_name": "enemy_transport_sail", "graphic_id": 45, "loop": true}]},
@@ -687,6 +698,7 @@
         "civilization_scope": "team",
         "behavior_tags": ["mobile", "naval", "combatant", "ranged", "siege"],
         "runtime": {
+          "source_variant_unit_ids": [297, 377],
           "projectile_impact": {"friendly_fire": true, "blast_falloff": "none", "impact_effect_graphic_id": 270},
           "presentation_states": {
             "idle": {"asset_name": "trireme_hull", "enemy_asset_name": "enemy_trireme_hull", "graphic_id": 65, "loop": true, "composite_parts": [{"asset_name": "catapult_trireme_weapon", "enemy_asset_name": "enemy_catapult_trireme_weapon", "graphic_id": 70, "loop": true}, {"asset_name": "heavy_transport_sail", "enemy_asset_name": "enemy_heavy_transport_sail", "graphic_id": 46, "loop": true}]},
@@ -730,6 +742,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "ranged", "siege"],
       "runtime": {
+        "source_variant_unit_ids": [235],
         "projectile_impact": {
           "friendly_fire": true,
           "blast_falloff": "none",
@@ -769,6 +782,7 @@
       "civilization_scope": "team",
       "behavior_tags": ["mobile", "combatant", "ranged", "siege"],
       "runtime": {
+        "source_variant_unit_ids": [337],
         "projectile_impact": {
           "friendly_fire": false,
           "blast_falloff": "none",
@@ -793,6 +807,25 @@
       }
     },
     {
+      "alias": "horse",
+      "internal_id": "ror.wildlife.horse",
+      "source_unit_id": 157,
+      "presentation_id": "unit.horse",
+      "category": "unit",
+      "civilization_scope": "gaia",
+      "behavior_tags": ["mobile", "huntable", "prey"],
+      "runtime": {
+        "worker_profile": "hunt",
+        "hunt_behavior": "flee",
+        "presentation_states": {
+          "idle": {"asset_name": "horse_idle", "graphic_field": "idle", "loop": true},
+          "move": {"asset_name": "horse_move", "graphic_field": "move", "loop": true},
+          "death": {"asset_name": "gazelle_death", "graphic_field": "death", "loop": false},
+          "corpse": {"asset_name": "lion_carcass", "graphic_id": 460, "loop": false}
+        }
+      }
+    },
+    {
       "alias": "gazelle",
       "internal_id": "ror.huntable.gazelle",
       "source_unit_id": 65,
@@ -801,6 +834,7 @@
       "civilization_scope": "gaia",
       "behavior_tags": ["mobile", "combatant", "huntable", "prey"],
       "runtime": {
+        "source_variant_unit_ids": [384],
         "worker_profile": "hunt",
         "hunt_behavior": "flee",
         "carcass_alias": "gazelle_carcass",
@@ -823,6 +857,7 @@
       "civilization_scope": "gaia",
       "behavior_tags": ["mobile", "combatant", "huntable", "dangerous_huntable"],
       "runtime": {
+        "source_variant_unit_ids": [90],
         "worker_profile": "hunt",
         "hunt_behavior": "retaliate",
         "carcass_alias": "elephant_carcass",
@@ -862,6 +897,24 @@
       }
     },
     {
+      "alias": "tame_lion",
+      "internal_id": "ror.unit.tame_lion",
+      "source_unit_id": 60,
+      "presentation_id": "unit.tame_lion",
+      "category": "unit",
+      "civilization_scope": "team",
+      "behavior_tags": ["combatant", "mobile"],
+      "runtime": {
+        "presentation_states": {
+          "idle": {"asset_name": "lion_idle", "graphic_field": "idle", "loop": true},
+          "move": {"asset_name": "lion_move", "graphic_field": "move", "loop": true},
+          "attack": {"asset_name": "lion_attack", "graphic_field": "attack", "loop": false},
+          "death": {"asset_name": "lion_death", "graphic_field": "death", "loop": false},
+          "corpse": {"asset_name": "lion_carcass", "graphic_id": 460, "loop": false}
+        }
+      }
+    },
+    {
       "alias": "lion",
       "internal_id": "ror.wildlife.lion",
       "source_unit_id": 126,
@@ -870,6 +923,7 @@
       "civilization_scope": "gaia",
       "behavior_tags": ["mobile", "combatant", "huntable", "predator"],
       "runtime": {
+        "source_variant_unit_ids": [89],
         "worker_profile": "hunt",
         "hunt_behavior": "predator",
         "aggression_range": 3.0,
@@ -1064,6 +1118,7 @@
       "civilization_scope": "neutral",
       "behavior_tags": ["mobile", "capturable", "victory_objective", "noncombat_target", "scenario_special"],
       "runtime": {
+        "source_variant_unit_ids": [108],
         "victory_objective_category": "artifact",
         "capture_radius": 1.25,
         "presentation_states": {
@@ -1075,6 +1130,16 @@
       }
     },
     {
+      "alias": "discovery",
+      "internal_id": "ror.objective.discovery",
+      "source_unit_id": 10,
+      "presentation_id": "objective.discovery",
+      "category": "objective",
+      "civilization_scope": "gaia",
+      "behavior_tags": ["static", "scenario_special"],
+      "runtime": {}
+    },
+    {
       "alias": "ruin",
       "internal_id": "ror.objective.ruin",
       "source_unit_id": 158,
@@ -1082,7 +1147,7 @@
       "category": "objective",
       "civilization_scope": "neutral",
       "behavior_tags": ["static", "capturable", "victory_objective"],
-      "runtime": {"victory_objective_category": "ruin"}
+      "runtime": {"victory_objective_category": "ruin", "source_variant_unit_ids": [163]}
     },
     {
       "alias": "granary",

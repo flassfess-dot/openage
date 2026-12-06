@@ -21,14 +21,21 @@ func _init(simulation_world) -> void:
 	world_ref = weakref(simulation_world)
 
 
-func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dictionary:
+func add_unit(team: int, kind: String, position: Vector2, selected: bool, source_unit_id: int = -1) -> Dictionary:
 	if team > 0:
 		world.player_registry.ensure(team, int(world.civilization_by_team.get(team, 13)))
 	var stats: Dictionary = world.unit_stats(kind)
-	var source: Dictionary = world.object_record_for(kind, team)
+	var task_profile: Dictionary = {}
+	if kind == "villager" and source_unit_id >= 0:
+		task_profile = world.worker_role_system.profile_for_source(kind, source_unit_id)
+	var source: Dictionary = {}
+	if source_unit_id >= 0 and task_profile.is_empty():
+		source = world.object_record_by_id(source_unit_id, team)
+	if source.is_empty():
+		source = world.object_record_for(kind, team)
 	var terrain_restriction := int(source.get("links", {}).get("terrain_restriction", stats.get("terrain_restriction", -1)))
 	var movement_domain := "water" if terrain_restriction == 3 else "land"
-	var footprint: Dictionary = Footprint.mobile(kind, stats)
+	var footprint: Dictionary = Footprint.mobile(kind, stats, source.get("geometry", {}))
 	var radius := float(footprint["movement_radius"])
 	if movement_domain == "water" and not world.navigation_grid.is_position_walkable_for(position, radius, movement_domain, terrain_restriction):
 		var placement_cell: Vector2i = world.pathfinder.nearest_walkable(Vector2i(floori(position.x), floori(position.y)), movement_domain, terrain_restriction, radius)
@@ -44,7 +51,7 @@ func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dic
 	var worker_component: Dictionary = components["worker"]
 	var carrier_component: Dictionary = components["resource_carrier"]
 	var attacks: Array = combat["attacks"]
-	var attack_damage := CombatRules.primary_attack_damage(attacks, 3.0)
+	var attack_damage := CombatRules.primary_attack_damage(attacks, 3.0 if source.is_empty() else 0.0)
 	var unit := {
 		"id": entity_id,
 		"team": team,
@@ -86,7 +93,7 @@ func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dic
 		"worker_role_profile": {},
 		"presentation_state_overrides": {},
 		"pending_hunt_target_id": -1,
-		"carry_capacity": maxf(0.0, float(carrier_component.get("capacity", 0.0))),
+		"carry_capacity": float(carrier_component.get("capacity", 0.0)),
 		"gather_cycles": 0,
 		"deposit_cycles": 0,
 		"target_building_id": -1,
@@ -149,7 +156,7 @@ func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dic
 		"display_graphic_id": int(source.get("graphics", {}).get("idle", -1)),
 		"death_phase": "alive",
 		"death_elapsed": 0.0,
-		"death_duration": world.death_animation_duration(kind),
+		"death_duration": world.source_death_animation_duration(source, world.death_animation_duration(kind)),
 		"corpse_elapsed": 0.0,
 		"corpse_duration": world.corpse_animation_duration(source, team),
 		"corpse_source_id": int(source.get("links", {}).get("dead_unit_id", -1)),
@@ -158,6 +165,10 @@ func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dic
 		"components": components,
 	}
 	world.apply_archetype_identity(unit, kind)
+	preload("res://scripts/unit_turn.gd").configure(unit, source, world.graphics_catalog_data)
+	if not world.entity_has_behavior_tag(unit, "capturable") and source.get("commands", []).any(func(command): return int(command.get("type", -1)) == 107):
+		unit.behavior_tags.append("capturable")
+		unit.components.identity.behavior_tags = unit.behavior_tags.duplicate()
 	if world.entity_has_behavior_tag(unit, "capturable"):
 		world.capturable_units.append(unit)
 	world.configure_unit_combat_awareness(unit)
@@ -171,6 +182,8 @@ func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dic
 	world.track_conquest_entity(unit)
 	world.register_unit_victory_objective(unit)
 	world.apply_technology_state_to_entity(unit, team)
+	if not task_profile.is_empty():
+		world.worker_role_system.apply(unit, task_profile)
 	if world.conversion_system.is_converter(unit):
 		var conversion: Dictionary = unit.get("components", {}).get("conversion", {})
 		conversion["recharge_rate"] = world.conversion_system.recharge_rate_for(unit)

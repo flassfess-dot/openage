@@ -347,7 +347,6 @@ var gamespec_data: Dictionary = {}
 var object_catalog_data: Dictionary = {}
 var graphics_catalog_data: Dictionary = {}
 var attack_animation_spec_cache: Dictionary = {}
-var capture_radius_by_kind: Dictionary = {}
 var civilization_by_team: Dictionary = {1: 13, 2: 13}
 var full_tech_tree_enabled := false
 var field_service_enabled := false
@@ -627,7 +626,6 @@ func reset_game(include_legacy_default: bool = true, preserve_bulk_load: bool = 
 	local_build_site_cache.clear()
 	build_option_catalog_cache.clear()
 	render_entity_projection_cache.clear()
-	capture_radius_by_kind.clear()
 	static_obstructions.clear()
 	movement_system.knowledge.clear()
 	forest_resource_counts.clear()
@@ -811,8 +809,8 @@ func reveal_ranged_attacker(attacker: Dictionary, target: Dictionary) -> void:
 func get_attack_distress_signals(team: int) -> Array:
 	return ai_distress_system.presentation_for_team(team)
 
-func add_unit(team: int, kind: String, position: Vector2, selected: bool) -> Dictionary:
-	return entity_factory.add_unit(team, kind, position, selected)
+func add_unit(team: int, kind: String, position: Vector2, selected: bool, source_unit_id: int = -1) -> Dictionary:
+	return entity_factory.add_unit(team, kind, position, selected, source_unit_id)
 
 func add_resource(kind: String, position: Vector2, amount: int) -> Dictionary:
 	return entity_factory.add_resource(kind, position, amount, true)
@@ -875,7 +873,8 @@ func apply_archetype_identity(entity: Dictionary, kind: String) -> void:
 	if identifiers.is_empty():
 		return
 	set_entity_field(entity, "internal_id", String(identifiers.get("internal_id", kind)))
-	set_entity_field(entity, "source_unit_id", int(identifiers.get("source_unit_id", entity.get("source_unit_id", -1))))
+	if int(entity.get("source_unit_id", -1)) < 0:
+		set_entity_field(entity, "source_unit_id", int(identifiers.get("source_unit_id", -1)))
 	set_entity_field(entity, "presentation_id", String(identifiers.get("presentation_id", kind)))
 	set_entity_field(entity, "behavior_tags", data_repository.behavior_tags(kind))
 	var identity: Dictionary = entity.get("components", {}).get("identity", {})
@@ -909,8 +908,14 @@ func configure_entity_combat_awareness(entity: Dictionary, initialize_stance: bo
 	var combat: Dictionary = entity.get("components", {}).get("combat", {})
 	var attacks: Array = combat.get("attacks", [])
 	var compatibility_kind := String(entity.get("kind", "")) in ["villager", "clubman", "archer", "enemy_clubman", "enemy_archer", "test_melee"]
-	var conversion_enabled := conversion_system != null and conversion_system.is_converter(entity)
-	var combat_enabled := not attacks.is_empty() or (float(combat.get("attack_period", 0.0)) > 0.0 and not conversion_enabled) or compatibility_kind
+	var source := object_record_by_id(int(entity.get("source_unit_id", -1)), int(entity.get("team", 0)))
+	var combat_enabled := false
+	if source.has("commands"):
+		var commands: Array = entity.get("components", {}).get("worker", {}).get("commands", source.commands)
+		combat_enabled = not attacks.is_empty() and commands.any(func(command): return int(command.get("type", -1)) in [7, 110])
+	else:
+		var conversion_enabled := conversion_system != null and conversion_system.is_converter(entity)
+		combat_enabled = not attacks.is_empty() or (float(combat.get("attack_period", 0.0)) > 0.0 and not conversion_enabled) or compatibility_kind
 	set_entity_field(entity, "combat_enabled", combat_enabled)
 	if initialize_stance:
 		var configured_stance := String(data_repository.runtime_metadata(String(entity.get("kind", ""))).get("combat_stance", ""))
@@ -1012,7 +1017,9 @@ func track_conquest_entity(entity: Dictionary) -> void:
 	var old_team := int(conquest_tracked_by_id.get(entity_id, 0))
 	var team := int(entity.get("team", 0))
 	var is_building := buildings_by_id.has(entity_id)
-	var qualifies := bool(entity.get("counts_for_conquest", true)) if is_building else not entity_has_behavior_tag(entity, "capturable") and not entity_has_behavior_tag(entity, "noncombat_target")
+	var qualifies := bool(entity.get("counts_for_conquest", true))
+	if not is_building:
+		qualifies = not entity_has_behavior_tag(entity, "noncombat_target") and (not entity_has_behavior_tag(entity, "capturable") or bool(entity.get("combat_enabled", false)))
 	var new_team := team if team > 0 and float(entity.get("hp", 0.0)) > 0.0 and qualifies else 0
 	if old_team == new_team:
 		return
@@ -1048,70 +1055,74 @@ func sync_unit_victory_objective(unit: Dictionary) -> void:
 			return
 
 
-func update_capturable_objectives() -> void:
-	for objective_unit_value in capturable_units:
-		var objective_unit: Dictionary = objective_unit_value
-		if not entity_has_behavior_tag(objective_unit, "capturable") or float(objective_unit.get("hp", 0.0)) <= 0.0:
+func update_capturable_objectives(delta: float = 3.0) -> void:
+	for unit: Dictionary in capturable_units:
+		if float(unit.get("hp", 0.0)) <= 0.0 or not entity_has_behavior_tag(unit, "capturable"):
 			continue
-		var capture_radius := maxf(0.0, float(capture_radius_for_kind(String(objective_unit.get("kind", "")))))
-		var objective_position := Vector2(objective_unit.get("pos", Vector2.ZERO))
-		var objective_id := int(objective_unit.get("id", -1))
-		# The spatial index bounds the candidate set; the single best candidate
-		# is found with one min-scan using the sort's exact (distance, id) order.
-		var best_candidate: Dictionary = {}
-		var best_distance := INF
-		var best_candidate_id := 9223372036854775807
-		for candidate_value in query_units_near(objective_position, capture_radius + 1.5):
-			var candidate: Dictionary = candidate_value
-			var candidate_id := int(candidate.get("id", -1))
-			if candidate_id == objective_id or int(candidate.get("team", 0)) <= 0:
-				continue
-			if float(candidate.get("hp", 0.0)) <= 0.0 or entity_has_behavior_tag(candidate, "capturable"):
-				continue
-			var distance := objective_position.distance_to(Vector2(candidate.get("pos", Vector2.ZERO)))
-			if distance > capture_radius + 0.0001:
-				continue
-			if not best_candidate.is_empty():
-				if not is_equal_approx(distance, best_distance):
-					if distance > best_distance:
-						continue
-				elif candidate_id > best_candidate_id:
-					continue
-			best_candidate = candidate
-			best_distance = distance
-			best_candidate_id = candidate_id
-		if not best_candidate.is_empty():
-			var new_team := int(best_candidate.get("team", 0))
-			var old_team := int(objective_unit.get("team", 0))
-			if new_team != old_team and (old_team <= 0 or not are_teams_allied(old_team, new_team)):
-				transfer_entity_ownership(objective_unit, new_team, -1, "proximity_capture", true)
-		sync_unit_victory_objective(objective_unit)
+		if _capture_scan_due(unit, delta):
+			var teams := _objective_visitors(unit)
+			if teams.size() == 1 and not teams.has(int(unit.get("team", 0))):
+				transfer_entity_ownership(unit, int(teams.keys()[0]), -1, "proximity_capture", true)
+		sync_unit_victory_objective(unit)
 	for objective in capturable_victory_objectives:
-		if not bool(objective.get("active", true)):
+		if not bool(objective.get("active", true)) or not _capture_scan_due(objective, delta):
 			continue
-		var position := Vector2(objective.get("pos", Vector2.ZERO))
-		var best_team := -1
-		var best_distance := INF
-		var best_id := 9223372036854775807
-		for candidate_value in query_units_near(position, 2.5):
-			var candidate: Dictionary = candidate_value
-			var candidate_id := int(candidate.get("id", -1))
-			if int(candidate.get("team", 0)) <= 0 or float(candidate.get("hp", 0.0)) <= 0.0 or entity_has_behavior_tag(candidate, "capturable"):
-				continue
-			var distance := position.distance_to(Vector2(candidate.get("pos", Vector2.ZERO)))
-			if distance > 1.0 + 0.0001 or distance > best_distance or (is_equal_approx(distance, best_distance) and candidate_id >= best_id):
-				continue
-			best_team = int(candidate.get("team", 0))
-			best_distance = distance
-			best_id = candidate_id
-		if best_team > 0 and best_team != int(objective.get("team", 0)) and (int(objective.get("team", 0)) <= 0 or not are_teams_allied(int(objective.get("team", 0)), best_team)):
-			set_victory_object_owner(int(objective.get("id", -1)), best_team)
+		var discovery: bool = objective.get("category") == "discovery"
+		var teams := _objective_visitors(objective, discovery)
+		if discovery:
+			var discovered: Dictionary = objective.get("discovered_by", {})
+			for team: int in teams:
+				if discovered.has(team) or team == int(objective.get("team", 0)):
+					continue
+				var flag := add_victory_object("discovery_flag", teams[team].pos, team, true, 162)
+				discovered[team] = int(flag.id)
+				technology_system.apply_rule_resource_effect(team, 13, 4, 1)
+				emit_domain_event("discovery_found", {"objective_id": objective.id, "team": team, "flag_id": flag.id})
+			if not discovered.is_empty():
+				set_entity_field(objective, "discovered_by", discovered)
+		elif teams.size() == 1 and not teams.has(int(objective.get("team", 0))):
+			set_victory_object_owner(int(objective.id), int(teams.keys()[0]))
 
 
-func capture_radius_for_kind(kind: String) -> float:
-	if not capture_radius_by_kind.has(kind):
-		capture_radius_by_kind[kind] = data_repository.runtime_metadata(kind).get("capture_radius", 1.0)
-	return float(capture_radius_by_kind[kind])
+func _capture_scan_due(entity: Dictionary, delta: float) -> bool:
+	# Both original actions recheck after three simulation seconds.
+	var remaining := float(entity.get("capture_scan_remaining", 0.0)) - maxf(0.0, delta)
+	if remaining > 0.00001:
+		entity["capture_scan_remaining"] = remaining
+		return false
+	entity["capture_scan_remaining"] = 3.0
+	return true
+
+
+func _objective_visitors(objective: Dictionary, discovery: bool = false) -> Dictionary:
+	var source_id := int(objective.get("source_unit_id", 158 if objective.get("category") == "ruin" else -1))
+	var source := object_record_by_id(source_id, int(objective.get("team", 0)))
+	# Capture 107 and discovery 108 enumerate whole map tiles within the
+	# master's collision extents plus one tile in both directions.
+	var radius: Array = source.get("geometry", {}).get("radius", [0.0, 0.0])
+	var extents := Vector2(float(radius[0]), float(radius[1])) + Vector2.ONE
+	var position := Vector2(objective.pos)
+	var minimum := (position - extents).floor()
+	var maximum := (position + extents).floor() + Vector2.ONE
+	var tiles := Rect2(minimum, maximum - minimum)
+	var visitors := {}
+	var candidates: Array = spatial_index.query_aabb(tiles)
+	if discovery:
+		candidates.append_array(victory_objectives)
+	for candidate: Dictionary in candidates:
+		var team := int(candidate.get("team", 0))
+		if team <= 0 or visitors.has(team) or not tiles.has_point(Vector2(candidate.pos)):
+			continue
+		if candidate.get("id") == objective.id or candidate.get("logical_only", false):
+			continue
+		if not discovery:
+			if float(candidate.get("hp", 0.0)) <= 0.0 or candidate.get("state", "complete") != "complete":
+				continue
+			var other := object_record_by_id(int(candidate.get("source_unit_id", -1)), team)
+			if int(other.get("unit_class", -1)) in [1, 11, 30] or entity_has_behavior_tag(candidate, "capturable"):
+				continue
+		visitors[team] = candidate
+	return visitors
 
 
 func sync_building_victory_objective(building: Dictionary) -> void:
@@ -1248,8 +1259,8 @@ func _tick_unit_orders(context: Dictionary) -> void:
 	update_units(float(context["delta"]), int(context["player_team"]), int(context["enemy_team"]))
 
 
-func _tick_capturable_objectives(_context: Dictionary) -> void:
-	update_capturable_objectives()
+func _tick_capturable_objectives(context: Dictionary) -> void:
+	update_capturable_objectives(float(context["delta"]))
 
 
 func _tick_victory(context: Dictionary) -> void:
@@ -2760,12 +2771,15 @@ func unit_resource_cost(kind: String, team: int) -> Dictionary:
 	return by_kind[kind].duplicate()
 
 
-func _calculate_object_resource_cost(kind: String, team: int) -> Dictionary:
+func current_production_source(kind: String, team: int) -> Dictionary:
 	var source := object_record_for(kind, team)
 	var source_id := int(source.get("unit_id", -1))
 	var current_id := technology_system.resolved_unit_id(team, source_id)
-	if current_id != source_id:
-		source = object_record_by_id(current_id, team)
+	return object_record_by_id(current_id, team) if current_id != source_id else source
+
+
+func _calculate_object_resource_cost(kind: String, team: int) -> Dictionary:
+	var source := current_production_source(kind, team)
 	var resources: Dictionary = source.get("resources", {})
 	var stats: Dictionary = {} if resources.has("cost") and source.has("unit_id") else unit_stats(kind)
 	var cost: Dictionary = {}
@@ -2799,7 +2813,7 @@ func apply_object_cost_modifiers(base_cost: Dictionary, source_unit_id: int, tea
 
 func unit_population_cost(kind: String, team: int) -> int:
 	var stats := unit_stats(kind)
-	var source := object_record_for(kind, team)
+	var source := current_production_source(kind, team)
 	for cost_value in source.get("resources", {}).get("cost", stats.get("resource_cost", [])):
 		var cost: Dictionary = cost_value
 		if int(cost.get("type_id", -1)) == 4:
@@ -3148,6 +3162,40 @@ func restore_upgraded_source_fields(entity: Dictionary) -> void:
 		_sync_upgraded_source_fields(entity, source, origin_team)
 
 
+func apply_unit_master_geometry(entity: Dictionary, source: Dictionary) -> void:
+	var movement: Dictionary = entity.components.movement
+	var restriction := int(source.get("links", {}).get("terrain_restriction", entity.terrain_restriction))
+	entity.terrain_restriction = restriction
+	entity.movement_domain = "water" if restriction == 3 else "land"
+	movement.terrain_restriction = restriction
+	movement.domain = entity.movement_domain
+	movement.turn_speed = float(source.get("turn_speed", movement.get("turn_speed", 0.0)))
+	preload("res://scripts/unit_turn.gd").configure(entity, source, graphics_catalog_data)
+	var geometry: Dictionary = source.get("geometry", {})
+	var collision: Array = geometry.get("radius", [])
+	var selection: Array = geometry.get("selection", [])
+	if collision.size() >= 2:
+		entity.footprint_radius = maxf(float(collision[0]), float(collision[1]))
+		for footprint: Dictionary in [entity.footprint, entity.components.footprint]:
+			footprint.movement_radius = entity.footprint_radius
+		spatial_index.set_unit_radius(int(entity.id), entity.footprint_radius)
+	if selection.size() >= 3:
+		for footprint: Dictionary in [entity, entity.footprint, entity.components.footprint]:
+			footprint.selection_radius = Vector2(selection[0], selection[1])
+			footprint.selection_height = float(selection[2])
+
+
+func apply_unit_master_population(entity: Dictionary, source: Dictionary) -> void:
+	var population := 0
+	for cost in source.get("resources", {}).get("cost", []):
+		if int(cost.type_id) == 4:
+			population = maxi(0, int(cost.amount))
+			break
+	entity.population_base_cost = population
+	entity.population_cost = population
+	entity.components.production.population_cost = population
+
+
 func _sync_upgraded_source_fields(entity: Dictionary, source: Dictionary, team: int) -> void:
 	if entity.has("corpse_duration"):
 		entity["corpse_duration"] = corpse_animation_duration(source, team)
@@ -3187,11 +3235,9 @@ func _mutate_apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: in
 	var production: Dictionary = source.get("production", {})
 	set_entity_field(entity, "source_unit_id", target_unit_id)
 	if entity.has("population_released"):
-		for cost_value in source.get("resources", {}).get("cost", []):
-			var cost: Dictionary = cost_value
-			if int(cost.get("type_id", -1)) == 4:
-				set_entity_field(entity, "population_base_cost", maxi(0, int(cost.get("amount", 0))))
-				break
+		apply_unit_master_population(entity, source)
+		apply_unit_master_geometry(entity, source)
+		entity.components.worker.enabled = EntityComponents.master_can_work(source, entity.get("behavior_tags", []))
 	if not entity.get("unit_lineage", []).has(target_unit_id):
 		entity["unit_lineage"].append(target_unit_id)
 	set_entity_field(entity, "display_graphic_id", int(source.get("graphics", {}).get("idle", entity.get("display_graphic_id", -1))))
@@ -3204,8 +3250,7 @@ func _mutate_apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: in
 	set_entity_field(entity, "blast_range", float(combat.get("blast_range", entity.get("blast_range", 0.0))))
 	set_entity_field(entity, "projectile_id", int(combat.get("projectile_id", entity.get("projectile_id", -1))))
 	var attacks: Array = combat.get("attacks", []).duplicate(true)
-	if not attacks.is_empty():
-		set_entity_field(entity, "attack_damage", CombatRules.primary_attack_damage(attacks, float(entity.get("attack_damage", 0.0))))
+	set_entity_field(entity, "attack_damage", CombatRules.primary_attack_damage(attacks))
 	set_entity_field(entity, "carry_capacity", float(resources.get("capacity", entity.get("carry_capacity", 0.0))))
 	set_entity_field(entity, "corpse_source_id", int(source.get("links", {}).get("dead_unit_id", entity.get("corpse_source_id", -1))))
 	_sync_upgraded_source_fields(entity, source, team)
@@ -3217,6 +3262,8 @@ func _mutate_apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: in
 	components.get("combat", {})["attacks"] = attacks
 	components.get("combat", {})["armors"] = combat.get("armors", []).duplicate(true)
 	components.get("combat", {})["base_armor"] = float(combat.get("base_armor", 0.0))
+	components.get("combat", {})["unit_class"] = int(source.get("unit_class", -1))
+	components.get("combat", {})["terrain_defense_restriction"] = int(combat.get("terrain_defense_restriction", -1))
 	components.get("combat", {})["attack_period"] = entity["attack_period"]
 	components.get("combat", {})["range_min"] = entity["attack_range_min"]
 	components.get("combat", {})["range_max"] = entity["attack_range"]
@@ -3305,7 +3352,9 @@ func apply_matched_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 			if bool(healing.get("enabled", false)):
 				healing["rate_multiplier"] = maxf(0.01, apply_effect_operator(float(healing.get("rate_multiplier", 1.0)), effect_type, value))
 		14:
-			set_entity_field(entity, "carry_capacity", maxf(0.0, apply_effect_operator(float(entity.get("carry_capacity", 0.0)), effect_type, value)))
+			# The original master stores a signed short (RoR, 0x4423E9).
+			# Gathering clamps its usable cargo when it reads this value.
+			set_entity_field(entity, "carry_capacity", float(int(apply_effect_operator(float(entity.get("carry_capacity", 0.0)), effect_type, value))))
 			components.get("resource_carrier", {})["capacity"] = entity["carry_capacity"]
 		15:
 			var combat: Dictionary = components.get("combat", {})
@@ -3678,7 +3727,7 @@ func configure_scenario_definition(definition: Dictionary) -> void:
 	scenario_system.configure(definition)
 
 
-func add_victory_object(category: String, position: Vector2, team: int = 0, completed: bool = true) -> Dictionary:
+func add_victory_object(category: String, position: Vector2, team: int = 0, completed: bool = true, source_id: int = -1) -> Dictionary:
 	var objective := {
 		"id": entity_id_sequence.next(),
 		"category": category,
@@ -3687,12 +3736,36 @@ func add_victory_object(category: String, position: Vector2, team: int = 0, comp
 		"completed": completed,
 		"active": true,
 	}
+	restore_objective_master(objective, source_id)
 	victory_objectives.append(objective)
 	entity_changes.mark(int(objective["id"]), EntityChangeJournal.ALL)
 	victory_system.track_objective(objective)
-	if category == "ruin":
+	if category in ["ruin", "discovery"]:
 		capturable_victory_objectives.append(objective)
 	return objective
+
+
+func restore_objective_master(objective: Dictionary, source_id: int) -> void:
+	var category: String = objective.get("category", "")
+	var team := int(objective.get("team", 0))
+	if category == "ruin" and source_id < 0:
+		source_id = 158
+	if source_id >= 0:
+		var key := "%d:%d" % [0 if team == 0 else int(civilization_by_team.get(team, 13)), source_id]
+		var source: Dictionary = object_catalog_data.get("objects", {}).get(key, {})
+		if not source.is_empty():
+			objective["source_unit_id"] = source_id
+			objective["hp"] = float(source.health)
+			objective["max_hp"] = float(source.health)
+			objective["speed"] = float(source.speed)
+			objective["components"] = {"vision": {"enabled": float(source.line_of_sight) > 0.0, "range": float(source.line_of_sight)}, "combat": {"base_armor": float(source.combat.get("base_armor", 0))}}
+			var graphic := int(source.graphics.idle)
+			# Neutral ruin 163 requests missing SLP 251. Its owned counterpart shares the shape.
+			if graphic == 10:
+				graphic = 9
+			objective["graphic_id"] = graphic
+			objective["asset_name"] = "graphic_%d_p%d" % [graphic, team] if category == "discovery_flag" else "graphic_%d" % graphic
+			objective["animated"] = category == "discovery_flag"
 
 
 func set_victory_object_owner(object_id: int, team: int) -> bool:
@@ -3701,6 +3774,12 @@ func set_victory_object_owner(object_id: int, team: int) -> bool:
 			if int(objective.get("team", 0)) == team:
 				return true
 			set_entity_field(objective, "team", team)
+			if objective.get("category") == "ruin" and objective.has("source_unit_id"):
+				var source := object_record_by_id(int(objective.source_unit_id), team)
+				if not source.is_empty():
+					var graphic := int(source.graphics.idle)
+					set_entity_field(objective, "graphic_id", graphic)
+					set_entity_field(objective, "asset_name", "graphic_%d" % graphic)
 			victory_system.track_objective(objective)
 			_emit_domain_event("victory_object_captured", {"object_id": object_id, "category": String(objective.get("category", "")), "team": team})
 			return true

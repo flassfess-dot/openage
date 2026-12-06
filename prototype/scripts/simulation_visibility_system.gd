@@ -49,6 +49,17 @@ func restore_source_tracking(world) -> void:
 	# Older checkpoints may retain the erroneous foundation source. Remove its
 	# current sight without undoing durable exploration or advancing unit motion.
 	if not inactive_foundations.is_empty(): fog.apply_entity_changes([], [], inactive_foundations)
+	var restored_objectives: Array = []
+	for entity: Dictionary in world.victory_objectives:
+		if _objective_emits_vision(entity) and not fog.vision_sources.has((int(entity.id) << 1) | 1):
+			restored_objectives.append(entity)
+	if not restored_objectives.is_empty():
+		fog.apply_entity_changes([], restored_objectives, [])
+
+
+func _objective_emits_vision(entity: Dictionary) -> bool:
+	return entity.get("active", true) and entity.get("completed", true) and FogOfWar.can_emit_vision(entity)
+
 
 func advance(context: Dictionary = {}) -> void:
 	var probe: Variant = fog.performance_probe
@@ -63,10 +74,13 @@ func advance(context: Dictionary = {}) -> void:
 	if probe != null:
 		probe.observe_microseconds("simulation.fog.delta.journal", Time.get_ticks_usec() - phase_started)
 		phase_started = Time.get_ticks_usec()
-	if bool(context.get("force", false)) or bool(delta["full"]) or fog.visibility_topology_dirty:
+	var full_refresh := bool(context.get("force", false)) or bool(delta["full"]) or fog.visibility_topology_dirty
+	if full_refresh:
 		if probe != null: probe.increment("fog.source_refresh.full")
 		pending_motion.clear()
-		fog.update(world.get_units(), world.get_buildings(), 1, 0)
+		var objectives: Array = world.victory_objectives.filter(_objective_emits_vision)
+		var buildings: Array = world.get_buildings()
+		fog.update(world.get_units(), buildings if objectives.is_empty() else buildings + objectives, 1, 0)
 	elif fog.uses_native_source_journal():
 		if probe != null: probe.increment("fog.source_refresh.delta")
 		fog.apply_source_journal(delta, world.units_by_id, world.buildings_by_id, pending_motion, MOVEMENT_REFRESH_BUCKETS, movement_refresh_bucket)
@@ -106,6 +120,20 @@ func advance(context: Dictionary = {}) -> void:
 			else: buildings.append(row)
 		if probe != null: probe.observe_microseconds("simulation.fog.delta.roster", Time.get_ticks_usec() - phase_started)
 		fog.apply_entity_changes(units, buildings, removed)
+	# Stationary victory objects use the structure source key but live outside
+	# the structure roster used by the native and script journals.
+	if not full_refresh and not delta["ids"].is_empty():
+		var objectives: Array = []
+		var retired: Array = []
+		for entity: Dictionary in world.victory_objectives:
+			if not entity.has("components") or not delta["masks"].has(entity.id):
+				continue
+			if _objective_emits_vision(entity):
+				objectives.append(entity)
+			else:
+				retired.append((int(entity.id) << 1) | 1)
+		if not objectives.is_empty() or not retired.is_empty():
+			fog.apply_entity_changes([], objectives, retired)
 	source_cursor = int(delta["revision"])
 	source_epoch = int(journal.epoch)
 	movement_refresh_bucket = posmod(movement_refresh_bucket + 1, MOVEMENT_REFRESH_BUCKETS)

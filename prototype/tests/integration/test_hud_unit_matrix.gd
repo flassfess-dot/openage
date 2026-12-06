@@ -29,7 +29,7 @@ func _initialize() -> void:
 	hud.configure_interface_skin(catalog.interface_skin, 4)
 	hud.size = Vector2(1280, 720)
 	hud.set_layout(Layout.for_viewport(hud.size))
-	for kind in ["clubman", "archer", "villager", "scout_ship", "fishing_boat", "trade_boat", "transport", "catapult_trireme", "stone_thrower", "ballista", "priest"]:
+	for kind in ["clubman", "archer", "slinger", "villager", "scout_ship", "fishing_boat", "trade_boat", "transport", "catapult_trireme", "stone_thrower", "ballista", "priest"]:
 		var unit: Dictionary = world.add_unit(1, kind, Vector2(10, 10), false)
 		if kind == "villager":
 			unit["carried_amount"] = 10
@@ -40,6 +40,11 @@ func _initialize() -> void:
 		hud.set_view_model(model)
 		await process_frame
 		check(model["selection"]["category"] == "unit", kind + ": categorized as unit")
+		if kind == "slinger":
+			check(model.selection.leader.armor == 0 and model.selection.leader.pierce_armor == 2, "Slinger has 0 melee and 2 missile armor")
+			check("0/2" in hud.status_panel.owner_label.text, "Both armor classes reach the visible panel")
+		if kind == "catapult_trireme":
+			check(model.selection.leader.attack == 35, "Catapult Trireme shows its siege weapon")
 		check(hud.status_panel.portrait.texture != null, kind + ": real portrait loads")
 		check(not hud.status_panel.name_label.text.is_empty(), kind + ": localized name appears")
 		check(not hud.status_panel.stats_label.text.is_empty(), kind + ": HP appears")

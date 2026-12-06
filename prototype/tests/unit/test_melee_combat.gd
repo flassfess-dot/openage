@@ -37,7 +37,9 @@ func test_attack_classes_and_minimum_damage() -> void:
 	var town_center := building_target([{"type_id": 6, "amount": -140}])
 	assert_float(CombatRules.damage_from_attacks([{"type_id": 6, "amount": 35}, {"type_id": 4, "amount": 0}], town_center), 35.0, "Catapult Trireme siege class and negative building armor use the RoR one-fifth rule")
 	assert_float(CombatRules.damage_from_attacks([{"type_id": 3, "amount": 5}], building_target([])), 1.0, "ordinary ship damage against an unarmored building is divided by five")
-	assert_float(CombatRules.damage_from_attacks([{"type_id": 4, "amount": 0}], building_target([])), 0.1, "buildings use the original one-tenth minimum damage")
+	assert_float(CombatRules.damage_from_attacks([{"type_id": 4, "amount": 0}], building_target([])), 1.0, "ordinary attackers do at least one damage to buildings")
+	var archer_floor := CombatRules.building_damage_floor(4, 0)
+	assert_float(CombatRules.damage_from_attacks([{"type_id": 3, "amount": 0}], building_target([]), 1.0, 0.0, archer_floor), 0.1, "archers can deal a tenth against buildings")
 
 
 func test_size_aware_contact_range() -> void:

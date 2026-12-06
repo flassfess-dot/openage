@@ -25,18 +25,24 @@ static func mobile_occupied_cells(position: Vector2, radius: float) -> Array[Vec
 	return result
 
 
-static func mobile(kind: String, stats: Dictionary) -> Dictionary:
-	var selection: Array = stats.get("selection_radius", [])
+static func mobile(kind: String, stats: Dictionary, geometry: Dictionary = {}) -> Dictionary:
+	var selection: Array = geometry.get("selection", stats.get("selection_radius", []))
+	var collision: Array = geometry.get("radius", [])
 	var radius := DEFAULT_MOBILE_RADIUS
-	var height := 1.0
 	if selection.size() >= 2:
 		radius = maxf(0.1, maxf(float(selection[0]), float(selection[1])))
+	var selection_radius := Vector2(radius, radius)
+	if geometry.has("selection") and selection.size() >= 2:
+		selection_radius = Vector2(float(selection[0]), float(selection[1]))
+	if collision.size() >= 2:
+		radius = maxf(0.0, maxf(float(collision[0]), float(collision[1])))
+	var height := 1.0
 	if selection.size() >= 3:
-		height = maxf(0.1, float(selection[2]))
+		height = float(selection[2]) if geometry.has("selection") else maxf(0.1, float(selection[2]))
 	return {
 		"shape": "circle",
 		"movement_radius": radius,
-		"selection_radius": Vector2(radius, radius),
+		"selection_radius": selection_radius,
 		"selection_height": height,
 		"minimum_clearance": DEFAULT_CLEARANCE,
 		"push_priority": push_priority_for(kind, stats.get("behavior_tags", [])),

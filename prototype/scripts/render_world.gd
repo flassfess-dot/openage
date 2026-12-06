@@ -14,6 +14,9 @@ var native_buildings_enabled := true
 var sprite_template_cache := {"entries":{},"bytes":0}
 var sprite_template_atlas := true
 const AMBIENT_TRAVEL_TICKS := 160
+# Older packed scenarios only retain the source ID for these three DAT birds.
+const BIRD_SPEED_BY_ID := {95: 1.0, 96: 1.5, 396: 4.0}
+const AMBIENT_STEP_SECONDS := 0.05
 const AMBIENT_WANDER_RADIUS := 8.0
 const AMBIENT_MIN_WAYPOINT_RADIUS := 5.0
 const AMBIENT_HASH_MODULUS := 2_147_483_647
@@ -466,10 +469,46 @@ static func _id_lookup(entity_ids: Array[int]) -> Variant:
 	return result
 
 
+static func prepare_bird_flight(item: Dictionary) -> void:
+	var speed := float(item.get("flight_speed", BIRD_SPEED_BY_ID.get(int(item.get("source_unit_id", -1)), 0.0)))
+	if speed <= 0.0:
+		return
+	var origin := Vector2(item.get("position", Vector2.ZERO))
+	var map_size := Vector2.ZERO
+	var raw_size: Variant = item.get("map_size", Vector2.ZERO)
+	if raw_size is Vector2 or raw_size is Vector2i:
+		map_size = Vector2(raw_size)
+	elif raw_size is Array and raw_size.size() >= 2:
+		map_size = Vector2(raw_size[0], raw_size[1])
+	var points := PackedVector2Array([origin])
+	var distances := PackedFloat32Array([0.0])
+	for segment in range(1, 10):
+		var point := origin if segment == 9 else origin + _ambient_offset(int(item.get("id", 0)), segment)
+		if map_size.x > 1 and map_size.y > 1:
+			point = point.clamp(Vector2(0.5, 0.5), map_size - Vector2(0.5, 0.5))
+		var length := points[-1].distance_to(point)
+		if length > 0.001:
+			points.append(point)
+			distances.append(distances[-1] + length)
+	item["flight_speed"] = speed
+	item["flight_waypoints"] = points
+	item["flight_distances"] = distances
+
+
 static func ambient_actor_position(item: Dictionary, tick: float) -> Vector2:
 	var origin := Vector2(item.get("position", Vector2.ZERO))
 	if not _is_ambient_actor(item):
 		return origin
+	if item.has("flight_speed") or BIRD_SPEED_BY_ID.has(int(item.get("source_unit_id", -1))):
+		if not item.has("flight_distances"):
+			prepare_bird_flight(item)
+		var distances: PackedFloat32Array = item.get("flight_distances", PackedFloat32Array())
+		if distances.size() < 2:
+			return origin
+		var distance := fposmod(maxf(tick, 0.0) * AMBIENT_STEP_SECONDS * float(item.flight_speed), distances[-1])
+		var length_index := clampi(distances.bsearch(distance), 1, distances.size() - 1)
+		var points: PackedVector2Array = item.flight_waypoints
+		return points[length_index - 1].lerp(points[length_index], inverse_lerp(distances[length_index - 1], distances[length_index], distance))
 	var cycle := floori(maxf(0.0, tick) / float(AMBIENT_TRAVEL_TICKS))
 	var cycle_tick := maxf(0.0, tick) - float(cycle * AMBIENT_TRAVEL_TICKS)
 	var from_offset := _ambient_offset(int(item.get("id", 0)), cycle)

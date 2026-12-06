@@ -134,6 +134,7 @@ func verify_hunter_to_carcass_pipeline(catalog) -> void:
 
 func verify_military_kill_leaves_no_food(catalog) -> void:
 	var world = configured_world(catalog)
+	world.add_unit(2, "clubman", Vector2(28.0, 28.0), false)
 	var soldier: Dictionary = world.add_unit(1, "clubman", Vector2(8.0, 8.0), false)
 	var gazelle: Dictionary = world.add_unit(0, "gazelle", Vector2(8.6, 8.0), false)
 	gazelle["hp"] = 1.0

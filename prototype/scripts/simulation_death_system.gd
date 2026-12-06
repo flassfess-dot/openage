@@ -151,6 +151,16 @@ func advance_death(unit: Dictionary, delta: float) -> void:
 				unit["animation_events_fired"]["death_complete_frame"] = true
 				world.set_entity_field(unit, "anim_state", AnimationController.DECAY)
 				unit["anim"] = 0.0
+				var dead_unit_id := int(unit.get("corpse_source_id", -1))
+				var team := int(unit.get("team", 0))
+				if dead_unit_id >= 0 and int(world.object_record_by_id(dead_unit_id, team).get("unit_type", -1)) == 70:
+					var kind: String = world.data_repository.unit_kind_for_source(dead_unit_id)
+					if not kind.is_empty():
+						var successor: Dictionary = world.add_unit(team, kind, Vector2(unit.pos), false, dead_unit_id)
+						world.set_entity_field(successor, "facing", int(unit.get("facing", 0)))
+						world.set_entity_field(unit, "death_phase", "removed")
+						world.set_entity_field(unit, "removed", true)
+						world.unit_removal_pending = true
 		"corpse":
 			world.set_entity_field(unit, "corpse_elapsed", float(unit.get("corpse_elapsed", 0.0)) + maxf(0.0, delta))
 			unit["anim"] = unit["corpse_elapsed"]
@@ -177,7 +187,14 @@ func _complete_huntable_death(huntable: Dictionary) -> void:
 		return
 	var metadata: Dictionary = world.data_repository.runtime_metadata(String(huntable.get("kind", "")))
 	var carcass_alias := String(metadata.get("carcass_alias", ""))
+	var source: Dictionary = world.object_record_by_id(int(huntable.get("source_unit_id", -1)), int(huntable.get("team", 0)))
 	var harvest_amount := maxi(0, int(metadata.get("harvest_amount", 0)))
+	if not source.is_empty():
+		harvest_amount = 0
+		for storage: Dictionary in source.get("resources", {}).get("storage", []):
+			if int(storage.get("type", -1)) == 0:
+				harvest_amount = maxi(0, int(storage.get("amount", 0)))
+				break
 	if carcass_alias.is_empty() or harvest_amount <= 0:
 		return
 	huntable["huntable_carcass_spawned"] = true

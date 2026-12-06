@@ -2,6 +2,7 @@ class_name RoRHudViewModel
 extends RefCounted
 
 const IconRegistry := preload("res://scripts/interface_icon_registry.gd")
+const CombatRules := preload("res://scripts/combat_rules.gd")
 const GateCatalog := preload("res://scripts/gate_catalog.gd")
 const Expedition := preload("res://scripts/expedition.gd")
 const RoRCommands := preload("res://scripts/commands.gd")
@@ -684,12 +685,13 @@ func _selection_model(selected: Array, player_state: Dictionary, locale: String)
 			"max_hp": roundi(float(leader.get("max_hp", 0.0))),
 			"show_hp": show_hp,
 			"show_combat_stats": show_combat_stats,
-			"attack": roundi(float(leader.get("attack_damage", _largest_amount(combat.get("attacks", [])))) + (Expedition.bonus_damage(leader) if leader.get("combat_enabled", false) else 0.0)),
-			"armor": maxi(0, roundi(maxf(float(combat.get("base_armor", 0.0)), _largest_amount(combat.get("armors", []))))),
+			"attack": roundi(float(leader.get("attack_damage", CombatRules.primary_attack_damage(combat.get("attacks", [])))) + (Expedition.bonus_damage(leader) if leader.get("combat_enabled", false) else 0.0)),
+			"armor": roundi(CombatRules.displayed_armor_for_class(combat, 4)),
+			"pierce_armor": roundi(CombatRules.displayed_armor_for_class(combat, 3)),
 			"task": String(leader.get("task", leader.get("state", ""))),
 			"stance": String(leader.get("stance", "")),
 			"carried_amount": roundi(float(leader.get("carried_amount", 0.0))),
-			"carry_capacity": roundi(float(leader.get("carry_capacity", 0.0))),
+			"carry_capacity": maxi(0, roundi(float(leader.get("carry_capacity", 0.0)))),
 			"carried_resource": String(RESOURCE_NAMES.get(int(leader.get("carried_resource_type_id", -1)), "")),
 			"resource_amount": int(leader.get("amount", 0)) if bool(leader.get("harvestable", false)) or category == "resource" else 0,
 			"resource_maximum": int(leader.get("max_amount", 0)) if bool(leader.get("harvestable", false)) or category == "resource" else 0,
@@ -722,14 +724,6 @@ func _civilization_name(civilization_id: int, locale: String) -> String:
 		if not translated.begins_with("["):
 			return translated
 	return "Цивилизация %d" % civilization_id if locale == "ru" else "Civilization %d" % civilization_id
-
-
-func _largest_amount(entries: Array) -> float:
-	var result := 0.0
-	for entry_value in entries:
-		var entry: Dictionary = entry_value
-		result = maxf(result, float(entry.get("amount", 0.0)))
-	return result
 
 
 func _trade_resource_label(resource_type_id: int, locale: String) -> String:
@@ -871,12 +865,10 @@ func _technology_object(unit_id: int, civilization_id: int) -> Dictionary:
 func _technology_stat(source: Dictionary, stat: String) -> float:
 	match stat:
 		"health", "speed": return float(source.get(stat, 0.0))
-		"range": return float(source.get("combat", {}).get("range_max", 0.0))
+		"range": return float(source.get("combat", {}).get("displayed_range", source.get("combat", {}).get("range_max", 0.0)))
 		"attack":
-			var damage := 0.0
-			for attack in source.get("combat", {}).get("attacks", []):
-				if int(attack.get("type_id", -1)) in [3, 4]: damage = maxf(damage, float(attack.get("amount", 0.0)))
-			return damage
+			var combat: Dictionary = source.get("combat", {})
+			return float(combat.get("displayed_attack", CombatRules.primary_attack_damage(combat.get("attacks", []))))
 	return 0.0
 
 

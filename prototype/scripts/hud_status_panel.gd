@@ -147,7 +147,7 @@ func set_view_model(value: Dictionary) -> void:
 	context_id = next_context
 	name_label.text = String(leader.get("name", ""))
 	portrait.texture = icon_for(leader)
-	portrait.tooltip_text = "%s\nАтака: %d · Броня: %d" % [String(leader.get("civilization_name", "")), int(leader.get("attack", 0)), int(leader.get("armor", 0))]
+	portrait.tooltip_text = "%s\nАтака: %d\nБроня в ближнем бою: %d\nБроня от стрел: %d" % [String(leader.get("civilization_name", "")), int(leader.get("attack", 0)), int(leader.get("armor", 0)), int(leader.get("pierce_armor", 0))]
 	var category := String(model.get("selection", {}).get("category", ""))
 	owner_label.text = String(leader.get("civilization_name", ""))
 	if category == "resource":
@@ -161,10 +161,10 @@ func set_view_model(value: Dictionary) -> void:
 	elif bool(leader.get("conversion_enabled", false)):
 		owner_label.text = "Вера: %d" % roundi(float(leader.get("faith", 0)))
 	elif category == "unit" and bool(leader.get("show_combat_stats", true)):
-		owner_label.text = "АТК %d · БРН %d" % [int(leader.get("attack", 0)), int(leader.get("armor", 0))]
+		owner_label.text = "АТК %d · БРН %d/%d" % [int(leader.get("attack", 0)), int(leader.get("armor", 0)), int(leader.get("pierce_armor", 0))]
 	stats_label.text = "%d/%d" % [int(leader.get("hp", 0)), int(leader.get("max_hp", 0))] if bool(leader.get("show_hp", true)) else "%d/%d" % [int(leader.get("resource_amount", 0)), int(leader.get("resource_maximum", 0))]
 	var count := int(model.get("selection", {}).get("count", 0))
-	portrait.mouse_filter = Control.MOUSE_FILTER_PASS if count == 1 and int(leader.get("service_xp", -1)) >= 0 else Control.MOUSE_FILTER_IGNORE
+	portrait.mouse_filter = Control.MOUSE_FILTER_PASS if count == 1 and category == "unit" else Control.MOUSE_FILTER_IGNORE
 	service_badge.visible = count == 1 and int(leader.get("service_xp", -1)) >= preload("res://scripts/expedition.gd").SEASONED
 	service_badge.text = "II" if int(leader.get("service_xp", -1)) >= preload("res://scripts/expedition.gd").VETERAN else "I"
 	if count == 1 and int(leader.get("service_xp", -1)) >= 0:

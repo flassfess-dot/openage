@@ -9,15 +9,10 @@ static func damage_for_attack(attack: Dictionary, armors: Array, multiplier: flo
 		return maxf(amount * multiplier, 0.0)
 	var attack_class := int(attack["type_id"])
 	var armor_amount := base_armor
-	var matched_class := false
 	for armor_value in armors:
 		var armor: Dictionary = armor_value
-		if int(armor.get("type_id", -1)) != attack_class:
-			continue
-		matched_class = true
-		armor_amount += float(armor.get("amount", 0.0))
-	if matched_class:
-		armor_amount -= base_armor
+		if int(armor.get("type_id", -1)) == attack_class:
+			armor_amount = float(armor.get("amount", 0.0))
 	return maxf((amount - armor_amount) * multiplier, 0.0)
 
 
@@ -33,24 +28,23 @@ static func is_building_target(target: Dictionary) -> bool:
 	return target.has("occupied_cells") and String(target.get("movement_domain", "")) == "static"
 
 
-static func damage_from_attacks(attacks: Array, target: Dictionary, multiplier: float = 1.0, fallback: float = 0.0) -> float:
+static func building_damage_floor(source_id: int, unit_class: int) -> float:
+	# EMPIRESX 0x4AD9F5–0x4ADA73 checks the firing unit's class and then five tower IDs.
+	return 0.1 if unit_class in [0, 23, 36, 26] or source_id in [79, 69, 199, 383, 380] else 1.0
+
+
+static func damage_from_attacks(attacks: Array, target: Dictionary, multiplier: float = 1.0, fallback: float = 0.0, building_floor: float = 1.0, defense_multiplier: float = -1.0) -> float:
 	var target_combat: Dictionary = target.get("components", {}).get("combat", {})
 	var building_target := is_building_target(target)
-	var final_multiplier := multiplier * (0.2 if building_target else 1.0)
-	var minimum_damage := 0.1 if building_target else 1.0
+	var final_multiplier := multiplier * (defense_multiplier if defense_multiplier >= 0.0 else (0.2 if building_target else 1.0))
+	var minimum_damage := building_floor if building_target else 1.0
 	if attacks.is_empty():
 		return maxf(fallback * final_multiplier, minimum_damage)
 	return total_damage(attacks, target_combat.get("armors", []), final_multiplier, minimum_damage, float(target_combat.get("base_armor", 0.0)))
 
 
 static func primary_attack_damage(attacks: Array, fallback: float = 0.0) -> float:
-	# The scalar is presentation/compatibility data; authoritative combat retains
-	# every attack class. RoR commonly stores a zero-value bonus class before the
-	# base melee class, so taking attacks[0] makes cavalry appear to have no attack.
-	for attack_value in attacks:
-		var attack: Dictionary = attack_value
-		if int(attack.get("type_id", -1)) == 4:
-			return float(attack.get("amount", fallback))
+	# The classic unit panel uses the highest attack class (RoR 1.0a, 0x426A80).
 	if attacks.is_empty():
 		return fallback
 	var result := 0.0
@@ -58,6 +52,15 @@ static func primary_attack_damage(attacks: Array, fallback: float = 0.0) -> floa
 		var attack: Dictionary = attack_value
 		result = maxf(result, float(attack.get("amount", 0.0)))
 	return result
+
+
+static func displayed_armor_for_class(combat: Dictionary, class_id: int) -> float:
+	# The melee panel starts at the default armor, the missile panel at zero.
+	var value := float(combat.get("base_armor", 0.0)) if class_id == 4 else 0.0
+	for armor: Dictionary in combat.get("armors", []):
+		if int(armor.get("type_id", -1)) == class_id:
+			value = maxf(value, float(armor["amount"]))
+	return value
 
 
 static func edge_distance(attacker: Dictionary, target: Dictionary) -> float:
@@ -102,11 +105,12 @@ static func is_too_close(attacker: Dictionary, target: Dictionary) -> bool:
 	return minimum_range > 0.0 and edge_distance(attacker, target) + 0.0001 < minimum_range
 
 
-static func entity_damage(attacker: Dictionary, target: Dictionary, multiplier: float = 1.0) -> float:
+static func entity_damage(attacker: Dictionary, target: Dictionary, multiplier: float = 1.0, defense_multiplier: float = -1.0) -> float:
 	var attacker_components: Dictionary = attacker.get("components", {})
 	var combat: Dictionary = attacker_components.get("combat", {})
 	var attacks: Array = combat.get("attacks", [])
 	var elevation_multiplier := 1.0
 	if int(combat.get("projectile_id", attacker.get("projectile_id", -1))) < 0 and float(attacker.get("elevation", 0.0)) < float(target.get("elevation", 0.0)):
 		elevation_multiplier = 2.0 / 3.0
-	return damage_from_attacks(attacks, target, multiplier * elevation_multiplier, float(attacker.get("attack_damage", 0.0)))
+	var building_floor := building_damage_floor(int(attacker.get("source_unit_id", -1)), int(combat.get("unit_class", -1)))
+	return damage_from_attacks(attacks, target, multiplier * elevation_multiplier, float(attacker.get("attack_damage", 0.0)), building_floor, defense_multiplier)

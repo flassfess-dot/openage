@@ -263,6 +263,7 @@ func use_checked_moves() -> bool:
 
 
 func advance_checked_move(unit: Dictionary, delta: float) -> bool:
+	if unit.has("master_turn_angle_count"): return false
 	checked_move_attempts += 1
 	var simulation_world = world
 	var unit_id := int(unit["id"])
@@ -389,7 +390,7 @@ func _separate_mobile(unit: Dictionary, offset: Vector2) -> float:
 func move_unit(unit: Dictionary, delta: float) -> bool:
 	var simulation_world = world
 	var planner = knowledge.planner(simulation_world, int(unit.get("team", 0)))
-	if common_movement_pipeline_tick_native and simulation_world.tick_pipeline.performance_probe == null:
+	if common_movement_pipeline_tick_native and not unit.has("master_turn_angle_count") and simulation_world.tick_pipeline.performance_probe == null:
 		var step: Vector4 = integration_kernel.advance_move_pipeline(unit, delta, simulation_world, self, planner)
 		if step.x >= 0.0:
 			simulation_world.movement_native_unit_updates += maxi(0, roundi(step.y))
@@ -502,7 +503,7 @@ func _advance_motion_body(unit: Dictionary, delta: float, planner, simulation_wo
 		var combined_group = simulation_world.formation_groups_view.get(int(unit["formation_group_id"]))
 		if combined_group != null: combined_stop_tick += mini(1200, combined_group.member_ids.size() * 20)
 		group_combined = stalled_ticks < combined_stop_tick - 1
-	var use_combined: bool = attempt_combined and simulation_world.unit_activity_registry.tick_prepared and native_movement and native_combined_motion_enabled and native_combined_motion_supported and native_integration_enabled and native_progress_enabled and not profile_progress_alternatives and (stalled_ticks < 4 or (stalled_ticks < 29 and int(unit["formation_group_id"]) < 0) or group_combined)
+	var use_combined: bool = attempt_combined and not unit.has("master_turn_angle_count") and simulation_world.unit_activity_registry.tick_prepared and native_movement and native_combined_motion_enabled and native_combined_motion_supported and native_integration_enabled and native_progress_enabled and not profile_progress_alternatives and (stalled_ticks < 4 or (stalled_ticks < 29 and int(unit["formation_group_id"]) < 0) or group_combined)
 	if use_combined and group_combined and profile_group_combined and probe != null:
 		group_combined_profile_sequence += 1
 		use_combined = group_combined_profile_sequence % 2 == 0
@@ -610,7 +611,21 @@ func _advance_motion_body(unit: Dictionary, delta: float, planner, simulation_wo
 		simulation_world.set_entity_field(unit, "actual_velocity", MobileCollision.constrain(unit, unit["actual_velocity"], simulation_world.movement_neighbor_buffer, delta))
 		if not simulation_world.navigation_grid.is_position_walkable_for(Vector2(unit["pos"]) + Vector2(unit["actual_velocity"]) * delta, float(unit["footprint_radius"]), String(unit["movement_domain"]), int(unit["terrain_restriction"])):
 			simulation_world.set_entity_field(unit, "actual_velocity", Vector2.ZERO)
-	if native_integration_enabled and native_integration_supported:
+	if unit.has("master_turn_angle_count"):
+		var velocity := Vector2(unit.actual_velocity)
+		var heading := velocity if not velocity.is_zero_approx() else Vector2(unit.desired_velocity)
+		preload("res://scripts/unit_turn.gd").advance(unit, heading, delta)
+		var turned := Vector2.from_angle(float(unit.master_turn_angle)) * velocity.length()
+		if not turned.is_zero_approx():
+			simulation_world.spatial_index.query_neighbors_into(unit, simulation_world.spatial_index.movement_neighbor_radius(unit), "unit", simulation_world.movement_neighbor_buffer)
+			turned = MobileCollision.constrain(unit, turned, simulation_world.movement_neighbor_buffer, delta)
+			if not simulation_world.pathfinder.is_segment_walkable(unit.pos, Vector2(unit.pos) + turned * delta, unit.footprint_radius, unit.movement_domain, unit.terrain_restriction):
+				turned = Vector2.ZERO
+		simulation_world.set_entity_field(unit, "actual_velocity", turned)
+		_integrate_unit_motion(unit, delta, movement_reason, simulation_world)
+		unit.facing = FacingConvention.logical_for_world(Vector2.from_angle(float(unit.master_turn_angle)))
+		unit.movement_facing = unit.facing
+	elif native_integration_enabled and native_integration_supported:
 		assert(simulation_world.read_generation_pins == 0, "Pinned observation generation is immutable")
 		var vertices: Dictionary = simulation_world.terrain_elevation.vertex_levels if simulation_world.terrain_elevation.nonzero_vertex_count > 0 else EMPTY_ELEVATION_VERTICES
 		var changed_mask: int = integration_kernel.integrate_unit_motion(unit, delta, simulation_world.map_size, vertices, movement_reason)
@@ -1181,13 +1196,16 @@ func _escape_invalid_footprint(unit: Dictionary, delta: float) -> Vector2:
 	return velocity
 
 
-func face_unit_toward(unit: Dictionary, target: Vector2) -> void:
+func face_unit_toward(unit: Dictionary, target: Vector2, delta: float = 0.0) -> bool:
 	var difference: Vector2 = target - unit["pos"]
+	if unit.has("master_turn_angle_count"):
+		return preload("res://scripts/unit_turn.gd").advance(unit, difference, delta)
 	if difference.length_squared() > 0.0001:
 		var action_facing := facing_for_vector(difference)
 		world.set_entity_field(unit, "desired_facing", action_facing)
 		world.set_entity_field(unit, "action_facing", action_facing)
 		world.set_entity_field(unit, "facing", action_facing)
+	return true
 
 
 func restore_formation_facing(unit: Dictionary) -> void:

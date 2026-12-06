@@ -114,6 +114,7 @@ static func capture(world, controller, definition: Dictionary, map: Dictionary, 
 		knowledge[team] = {"grid": grid, "source_revision": entry["source_revision"], "fog_revision": entry.get("fog_revision", -1), "gate_revision": entry.get("gate_revision", -1)}
 	var world_state := _capture_fields(world, WORLD_FIELDS, detached)
 	world_state["military_research_version"] = 1
+	world_state["unit_master_version"] = 1
 	if world.field_service_enabled:
 		world_state["field_service_enabled"] = true
 		var field: Dictionary = world.expedition_field.capture()
@@ -319,6 +320,114 @@ static func validate(data: Dictionary) -> bool:
 	if not data.get("wildlife_homes") is Dictionary: return false
 	return true
 
+static func _restore_legacy_scenario_line(world, unit: Dictionary) -> void:
+	var scenario_id := int(unit.get("scenario_source_unit_id", -1))
+	var lineage: Array = unit.get("unit_lineage", [])
+	if scenario_id < 0 or lineage.size() < 2 or int(lineage.front()) == scenario_id or not lineage.has(scenario_id):
+		return
+	var origin := int(unit.get("conversion_origin_team", unit.team))
+	var source: Dictionary = world.object_record_by_id(scenario_id, origin)
+	if source.is_empty():
+		return
+	var original_role: Dictionary = world.worker_role_system.profile_for_source(unit.kind, scenario_id)
+	var slot := scenario_id if original_role.is_empty() else 83
+	var known: Array = unit.components.technology.researched_ids
+	var upgrades := {}
+	for technology in known:
+		for command in world.technology_system.effect_commands(int(technology)):
+			if int(command.type_id) == 3:
+				var target := int(command.attr_b)
+				if not upgrades.has(target):
+					upgrades[target] = []
+				upgrades[target].append(int(command.attr_a))
+	# Only retain replacements of the placed slot, in their saved order.
+	var repaired := [slot]
+	for candidate in lineage.slice(lineage.find(scenario_id) + 1):
+		if not repaired.has(candidate) and upgrades.get(int(candidate), []).any(func(from): return repaired.has(from)):
+			repaired.append(int(candidate))
+	if slot == 83 and 103 in known and not repaired.has(293):
+		repaired.append(293)
+	unit.unit_lineage = repaired
+	var target_id := int(repaired.back())
+	if int(unit.source_unit_id) == target_id:
+		return
+	var ratio := clampf(float(unit.hp) / maxf(0.001, float(unit.max_hp)), 0.0, 1.0)
+	var profile: Dictionary = unit.get("worker_role_profile", {}).duplicate(true)
+	if not profile.is_empty():
+		world.worker_role_system.clear(unit)
+	elif unit.get("task") == "idle" and int(unit.components.order.get("revision", 0)) == 0:
+		profile = original_role
+	var effects: Array = world.worker_role_system.effects_for(unit)
+	var owner := int(unit.team)
+	var locked := bool(unit.get("technology_locked", false))
+	var accounted := bool(unit.get("population_accounted", false))
+	var points := int(unit.population_points_cost)
+	# Rebuild from the former owner's known master and captured research. The
+	# economy is reconciled against the current owner's ledger after restore.
+	unit.team = origin
+	if locked:
+		unit.technology_locked = false
+	unit.population_accounted = false
+	world.apply_unit_upgrade_to_entity(unit, target_id, false)
+	for effect in effects:
+		if int(effect.type_id) in [0, 4, 5] and world.technology_effect_matches_entity(unit, effect):
+			world.apply_matched_attribute_effect(unit, effect)
+	unit.team = owner
+	if locked:
+		unit.technology_locked = true
+		unit.erase("captured_projectile_rules")
+	unit.population_accounted = accounted
+	unit.population_points_cost = points
+	unit.hp = float(unit.max_hp) * ratio
+	if not profile.is_empty():
+		world.worker_role_system.apply(unit, profile)
+
+
+static func _restore_legacy_unit_master(world, unit: Dictionary) -> void:
+	_restore_legacy_scenario_line(world, unit)
+	var origin := int(unit.get("conversion_origin_team", unit.team))
+	var source: Dictionary = world.object_record_by_id(int(unit.get("source_unit_id", -1)), origin)
+	if source.is_empty():
+		return
+	world.apply_unit_master_geometry(unit, source)
+	world.apply_unit_master_population(unit, source)
+	world.reconcile_unit_population_points(unit)
+	world.configure_entity_combat_awareness(unit, false)
+	if unit.get("death_phase") == "corpse" and int(world.object_record_by_id(int(unit.get("corpse_source_id", -1)), origin).get("unit_type", -1)) == 70:
+		# Old saves treated Medusa's living successor as a decaying corpse.
+		unit.death_phase = "dying"
+		unit.anim_state = preload("res://scripts/animation_controller.gd").DIE
+		unit.anim = float(unit.death_duration)
+		unit.death_complete = false
+
+
+static func _restore_legacy_unit_stats(world, unit: Dictionary) -> void:
+	var components: Dictionary = unit.get("components", {})
+	var source: Dictionary = world.object_catalog_data.get("objects", {}).get(components.get("identity", {}).get("source_key", ""), {})
+	if source.is_empty() or int(source.unit_id) != int(unit.get("source_unit_id", -1)):
+		return
+	if int(source.unit_id) in [83, 230, 231, 293] and 23 in components.get("technology", {}).get("researched_ids", []):
+		var base: Dictionary = unit.get("_worker_base_task", unit)
+		if float(base.get("carry_capacity", 0.0)) == 0.0:
+			base["carry_capacity"] = -8.0
+			var carrier: Dictionary = base.get("carrier_component", components.get("resource_carrier", {}))
+			carrier["capacity"] = -8.0
+	var combat: Dictionary = components.get("combat", {})
+	var master_armor := float(source.get("combat", {}).get("base_armor", 0.0))
+	# All classic masters with positive default armor were previously loaded with zero.
+	if master_armor > 0.0 and float(combat.get("base_armor", 0.0)) == 0.0:
+		combat["base_armor"] = master_armor
+	var attacks: Array = combat.get("attacks", [])
+	var damage := preload("res://scripts/combat_rules.gd").primary_attack_damage(attacks)
+	var old_damage := 3.0 if attacks.is_empty() else damage
+	for entry: Dictionary in attacks:
+		if int(entry.type_id) == 4:
+			old_damage = float(entry.amount)
+			break
+	if float(unit.get("attack_damage", 0.0)) == old_damage:
+		unit["attack_damage"] = damage
+
+
 static func _restore_legacy_military_research(world, unit: Dictionary) -> void:
 	# Scenario objects and field-service heroes can carry authored attributes.
 	if unit.has("scenario_object_id") or unit.has("service_role") or unit.get("kind") == "gate":
@@ -401,11 +510,18 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.resource_stockpiles_by_team = world.economy_system.resource_stockpiles_by_team
 	world.projectiles = world.combat_system.projectiles
 	world.resolved_projectiles = world.combat_system.resolved_projectiles
+	var changed_unit_sight: Array = []
 	for unit in world.get_all_units_including_embarked():
 		world.restore_upgraded_source_fields(unit)
 		if not data["world"].has("military_research_version"):
 			_restore_legacy_military_research(world, unit)
-		world.worker_role_system.restore_mine_yield(unit)
+		if not data["world"].has("unit_master_version"):
+			var saved_sight := float(unit.components.vision.range)
+			_restore_legacy_unit_master(world, unit)
+			_restore_legacy_unit_stats(world, unit)
+			if not is_equal_approx(saved_sight, float(unit.components.vision.range)) and unit.get("cargo_state", "deployed") != "embarked":
+				changed_unit_sight.append(unit)
+		world.worker_role_system.restore_task_source(unit)
 		world.combat_system.restore_captured_projectile(unit)
 	for building in world.buildings:
 		world.restore_upgraded_source_fields(building)
@@ -441,6 +557,8 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	for entity in world.get_embarked_units():
 		EntityComponents.sync_dynamic(entity)
 	for entity in world.victory_objectives:
+		if entity.get("category") in ["ruin", "discovery", "discovery_flag"] and not entity.get("components", {}).get("vision", {}).has("enabled"):
+			world.restore_objective_master(entity, int(entity.get("source_unit_id", -1)))
 		if not entities.has(int(entity["id"])): entities[int(entity["id"])] = entity
 	for resource in world.resource_nodes:
 		world.resource_component_pool.intern(resource)
@@ -568,6 +686,8 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.restore_last_known_buildings(data["observation_memory"]["buildings"])
 	world.restore_known_resource_memory(data["observation_memory"]["resources"])
 	_restore_runtime(data["runtime"], world, controller, entities)
+	if not changed_unit_sight.is_empty():
+		world.fog_of_war.apply_entity_changes(changed_unit_sight, [], [])
 	world.visibility_system.restore_source_tracking(world)
 	world.match_statistics.restore(data.get("match_statistics", {}))
 	if not world.match_statistics.initialized:

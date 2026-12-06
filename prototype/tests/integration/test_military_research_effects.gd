@@ -276,7 +276,9 @@ func expected_after(previous: Dictionary, id: int, tech: int) -> Dictionary:
 				increase_attack(expected.attacks, 3, 1)
 			if tech == 111 and id == 293:
 				increase_attack(expected.attacks, 10, 150)
-				expected.wall_damage += 16
+				# Civilian attack 3 and the wall's class-10 weakness 80 share
+				# the terrain factor before the one-point minimum is applied.
+				expected.wall_damage = (3.0 + 80.0) * 0.2
 		34:
 			if NOBLE_HP.has(id):
 				expected.max = float(NOBLE_HP[id])

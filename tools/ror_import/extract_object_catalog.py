@@ -23,7 +23,7 @@ from openage.convert.value_object.init.game_version import (  # noqa: E402
 
 CACHE_SCHEMA_VERSION = 1
 CATALOG_SCHEMA_VERSION = 2
-IMPORTER_VERSION = "object-catalog-6"
+IMPORTER_VERSION = "object-catalog-9"
 
 
 def parse_args() -> argparse.Namespace:
@@ -118,10 +118,19 @@ def unit_record(unit, civilization_id: int) -> dict[str, object]:
             "construction": int(field(unit, "construction_sound_id", -1)),
         },
         "combat": {
+            "base_armor": int(field(unit, "default_armor", 0)),
+            "terrain_defense_restriction": int(field(unit, "boundary_id", -1)),
+            "search_radius": float(field(unit, "search_radius", 0.0)),
+            "displayed_attack": int(field(unit, "attack_displayed", 0)),
+            "displayed_melee_armor": int(field(unit, "melee_armor_displayed", 0)),
+            "displayed_pierce_armor": int(field(unit, "pierce_armor_displayed", 0)),
+            "displayed_range": float(field(unit, "range_displayed", 0.0)),
+            "displayed_reload_time": float(field(unit, "reload_time_displayed", 0.0)),
             "attack_period": float(field(unit, "attack_speed", 0.0)),
             "range_min": float(field(unit, "weapon_range_min", 0.0)),
             "range_max": float(field(unit, "weapon_range_max", 0.0)),
             "blast_range": float(field(unit, "blast_range", 0.0)),
+            "blast_defense_level": int(field(unit, "blast_defense_level", 0)),
             "blast_level_offence": int(field(unit, "blast_level_offence", 3)),
             "accuracy": int(field(unit, "accuracy", 0)),
             "projectile_id": int(field(unit, "projectile_id0", -1)),

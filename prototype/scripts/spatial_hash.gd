@@ -176,6 +176,13 @@ func _update_unit_slot(unit_index: int, position: Vector2) -> void:
 	unit_cells[unit_index] = next_cell
 
 
+func set_unit_radius(entity_id: int, radius: float) -> void:
+	var index := int(unit_index_by_id.get(entity_id, -1))
+	if index >= 0:
+		unit_radii[index] = radius
+		maximum_unit_radius = maxf(maximum_unit_radius, radius)
+
+
 func movement_neighbor_radius(entity: Dictionary) -> float:
 	# LocalMovement reacts only inside 1.6 times the combined footprint and
 	# clearance. query_neighbors adds each candidate radius itself, so this

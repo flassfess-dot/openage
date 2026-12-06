@@ -65,8 +65,8 @@ static func apply(world, definition: Dictionary, map_data: Dictionary) -> Dictio
 		var position: Vector2 = entity.get("position", Vector2.ZERO)
 		match category:
 			"unit":
-				var unit: Dictionary = world.add_unit(int(entity.get("team", 0)), String(entity.get("kind", "villager")), position, false)
-				_apply_source_identity(world, unit, entity)
+				var unit: Dictionary = world.add_unit(int(entity.get("team", 0)), String(entity.get("kind", "villager")), position, false, int(entity.get("source_unit_id", -1)))
+				_apply_source_identity(world, unit, entity, true)
 				if entity.has("service_record"):
 					preload("res://scripts/expedition.gd").inherit_service(world, unit, entity.service_record)
 				if bool(entity.get("selected", false)):
@@ -93,8 +93,11 @@ static func apply(world, definition: Dictionary, map_data: Dictionary) -> Dictio
 					resource = world.add_resource(String(entity.get("kind", "tree")), position, int(entity.get("amount", 0)))
 				_apply_source_identity(world, resource, entity)
 			"objective":
-				var objective: Dictionary = world.add_victory_object(String(entity.get("kind", "artifact")), position, int(entity.get("team", 0)), bool(entity.get("completed", true)))
+				var objective: Dictionary = world.add_victory_object(String(entity.get("kind", "artifact")), position, int(entity.get("team", 0)), bool(entity.get("completed", true)), int(entity.get("source_unit_id", -1)))
 				_apply_source_identity(world, objective, entity)
+				if int(objective.get("graphic_id", -1)) == 10 and int(objective.get("source_unit_id", -1)) == 163:
+					objective["graphic_id"] = 9
+					objective["asset_name"] = "graphic_9"
 	for player_value in definition.get("players", []):
 		var player: Dictionary = player_value
 		if player.has("starting_age_technology_id"):
@@ -121,14 +124,15 @@ static func apply(world, definition: Dictionary, map_data: Dictionary) -> Dictio
 	}
 
 
-static func _apply_source_identity(world, runtime_entity: Dictionary, source_entity: Dictionary) -> void:
+static func _apply_source_identity(world, runtime_entity: Dictionary, source_entity: Dictionary, unit_created_from_source: bool = false) -> void:
 	if source_entity.has("source_unit_id"):
 		var source_unit_id := int(source_entity["source_unit_id"])
 		runtime_entity["scenario_source_unit_id"] = source_unit_id
-		if String(source_entity.get("category", "")) in ["unit", "building"] and source_unit_id != int(runtime_entity.get("source_unit_id", -1)):
-			world.apply_unit_upgrade_to_entity(runtime_entity, source_unit_id)
-		runtime_entity["source_unit_id"] = source_unit_id
-		runtime_entity.get("components", {}).get("identity", {})["source_unit_id"] = source_unit_id
+		if not unit_created_from_source:
+			if String(source_entity.get("category", "")) in ["unit", "building"] and source_unit_id != int(runtime_entity.get("source_unit_id", -1)):
+				world.apply_unit_upgrade_to_entity(runtime_entity, source_unit_id)
+			runtime_entity["source_unit_id"] = source_unit_id
+			runtime_entity.get("components", {}).get("identity", {})["source_unit_id"] = source_unit_id
 	for key in ["environment_asset", "environment_variant", "tree_condition", "visible_when_depleted", "scenario_object_id", "source_state", "source_angle", "source_elevation", "source_frame", "source_graphic_id", "source_graphic_asset_name", "source_requested_graphic_asset_name", "source_asset_fallback_reason", "source_depleted_graphic_id", "source_depleted_asset_name", "static_field_node", "graphic_id", "asset_name"]:
 		if source_entity.has(key):
 			runtime_entity[key] = source_entity[key]

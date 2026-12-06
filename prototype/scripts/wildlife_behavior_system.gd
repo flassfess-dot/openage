@@ -62,7 +62,7 @@ func collect_commands(world, tick: int) -> Array:
 			if return_command != null:
 				commands.append(return_command)
 				continue
-		if String(animal.get("kind", "")) == "gazelle" and task in ["idle", "hold"]:
+		if world.entity_has_behavior_tag(animal, "prey") and task in ["idle", "hold"]:
 			var flee_command = _gazelle_flee_command(world, animal, tick)
 			if flee_command != null:
 				commands.append(flee_command)
@@ -94,14 +94,15 @@ func _gazelle_flee_command(world, gazelle: Dictionary, tick: int):
 	if not _decision_due(tick, gazelle_id, GAZELLE_FLEE_SCAN_INTERVAL_TICKS, 53):
 		return null
 	var position := Vector2(gazelle.get("pos", Vector2.ZERO))
+	var flee_range := float(gazelle.get("components", {}).get("vision", {}).get("range", GAZELLE_FLEE_RANGE))
 	var nearest_threat: Variant = null
 	var nearest_distance_squared := INF
 	var nearest_id := 2147483647
-	for candidate_value in world.query_units_near(position, GAZELLE_FLEE_RANGE):
+	for candidate_value in world.query_units_near(position, flee_range):
 		var candidate: Dictionary = candidate_value
 		if int(candidate.get("id", -1)) == gazelle_id or float(candidate.get("hp", 0.0)) <= 0.0:
 			continue
-		if position.distance_squared_to(Vector2(candidate.get("pos", Vector2.ZERO))) > GAZELLE_FLEE_RANGE * GAZELLE_FLEE_RANGE:
+		if position.distance_squared_to(Vector2(candidate.get("pos", Vector2.ZERO))) > flee_range * flee_range:
 			continue
 		if int(candidate.get("team", 0)) <= 0 and String(candidate.get("kind", "")) != "lion":
 			continue
@@ -146,7 +147,7 @@ func _predator_command(world, predator: Dictionary, tick: int):
 	if tick != 1 and not _decision_due(tick, predator_id, PREDATOR_SCAN_INTERVAL_TICKS, 19):
 		return null
 	var metadata: Dictionary = world.data_repository.runtime_metadata(String(predator.get("kind", "")))
-	var aggression_range := maxf(0.0, float(metadata.get("aggression_range", predator.get("acquisition_range", 0.0))))
+	var aggression_range := maxf(0.0, float(predator.get("acquisition_range", metadata.get("aggression_range", 0.0))))
 	if aggression_range <= 0.0:
 		return null
 	var predator_position := Vector2(predator.get("pos", Vector2.ZERO))
@@ -160,7 +161,7 @@ func _predator_command(world, predator: Dictionary, tick: int):
 		if predator_position.distance_squared_to(Vector2(candidate.get("pos", Vector2.ZERO))) > aggression_range * aggression_range:
 			continue
 		var player_creature := int(candidate.get("team", 0)) > 0
-		var wildlife_prey := hunts_gazelles and String(candidate.get("kind", "")) == "gazelle"
+		var wildlife_prey := hunts_gazelles and int(candidate.get("source_unit_id", -1)) == 65
 		if coastal_predator:
 			wildlife_prey = false
 			if not _is_near_water(world, Vector2(candidate.get("pos", Vector2.ZERO)), COAST_PROXIMITY_CELLS):
@@ -292,7 +293,7 @@ func _wildlife_roster(world, tick: int) -> Array:
 		cached_wildlife = source.filter(func(unit):
 			return int(unit.get("team", -1)) == 0 \
 				and world.entity_has_behavior_tag(unit, "mobile") \
-				and (String(unit.get("kind", "")) == "gazelle" or world.entity_has_behavior_tag(unit, "predator"))
+				and (world.entity_has_behavior_tag(unit, "prey") or world.entity_has_behavior_tag(unit, "predator"))
 		)
 		cached_wildlife.sort_custom(func(left, right): return int(left.get("id", -1)) < int(right.get("id", -1)))
 		_rebuild_due_schedule(world)
@@ -316,10 +317,10 @@ func _rebuild_due_schedule(world) -> void:
 		cached_due_wildlife.append([])
 	for animal in cached_wildlife:
 		var entity_id := int(animal.get("id", 0))
-		var gazelle := String(animal.get("kind", "")) == "gazelle"
+		var prey: bool = world.entity_has_behavior_tag(animal, "prey")
 		var predator: bool = world.entity_has_behavior_tag(animal, "predator")
 		var coastal := _is_coastal_predator(animal)
 		for phase in range(PREDATOR_SCAN_INTERVAL_TICKS):
 			var representative_tick := phase + PREDATOR_SCAN_INTERVAL_TICKS
-			if (gazelle and _decision_due(representative_tick, entity_id, GAZELLE_FLEE_SCAN_INTERVAL_TICKS, 53)) or (predator and _decision_due(representative_tick, entity_id, PREDATOR_SCAN_INTERVAL_TICKS, 19)) or (coastal and _decision_due(representative_tick, entity_id, COAST_RETURN_INTERVAL_TICKS, 41)):
+			if (prey and _decision_due(representative_tick, entity_id, GAZELLE_FLEE_SCAN_INTERVAL_TICKS, 53)) or (predator and _decision_due(representative_tick, entity_id, PREDATOR_SCAN_INTERVAL_TICKS, 19)) or (coastal and _decision_due(representative_tick, entity_id, COAST_RETURN_INTERVAL_TICKS, 41)):
 				cached_due_wildlife[phase].append(animal)

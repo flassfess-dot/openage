@@ -98,6 +98,7 @@ func assign_command_attack(selected: Array, target_id: int, policy: Dictionary =
 		else:
 			world.worker_role_system.clear(candidate)
 			candidate["pending_hunt_target_id"] = -1
+	selected = selected.filter(func(entity): return bool(entity.get("combat_enabled", false)))
 	var mobile_attackers: Array = selected.filter(func(entity): return not world.entity_is_static(entity))
 	if not mobile_attackers.is_empty():
 		FormationCombat.assign_slots(mobile_attackers, target)
@@ -137,7 +138,7 @@ func assign_command_attack(selected: Array, target_id: int, policy: Dictionary =
 		if static_attacker:
 			world.set_entity_field(unit, "combat_destination", unit.get("pos", Vector2.ZERO))
 		var target_direction: Vector2 = target["pos"] - unit["pos"]
-		if target_direction.length_squared() > 0.0001:
+		if not unit.has("master_turn_angle_count") and target_direction.length_squared() > 0.0001:
 			world.set_entity_field(unit, "action_facing", world.facing_for_vector(target_direction))
 		world.begin_entity_order(unit, "attack", target_id, target["pos"], true)
 		if CombatRules.is_in_range(unit, target):
@@ -362,7 +363,9 @@ func _advance_ground_attack_order(unit: Dictionary, delta: float, result: Dictio
 			else:
 				result["moving"] = simulation_world.movement_system.move_unit(unit, delta)
 	else:
-		simulation_world.movement_system.face_unit_toward(unit, ground_position)
+		if not simulation_world.movement_system.face_unit_toward(unit, ground_position, delta):
+			simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
+			return
 		if float(unit.get("cooldown", 0.0)) <= 0.0:
 			simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
 			simulation_world.transition_entity_order(unit, OrderPipeline.PERFORM_ACTION)
@@ -396,7 +399,9 @@ func _advance_target_attack_order(unit: Dictionary, delta: float, result: Dictio
 			simulation_world.ensure_navigation_destination(unit, combat_destination)
 			result["moving"] = simulation_world.movement_system.move_unit(unit, delta)
 		else:
-			simulation_world.movement_system.face_unit_toward(unit, Vector2(enemy.get("pos", unit.get("pos", Vector2.ZERO))))
+			if not simulation_world.movement_system.face_unit_toward(unit, Vector2(enemy.get("pos", unit.get("pos", Vector2.ZERO))), delta):
+				simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
+				return
 			if float(unit.get("cooldown", 0.0)) <= 0.0:
 				simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
 				simulation_world.transition_entity_order(unit, OrderPipeline.PERFORM_ACTION)
@@ -436,16 +441,29 @@ func apply_attack_frame_event(unit: Dictionary, enemy: Dictionary, player_team: 
 	else:
 		var combat: Dictionary = unit.get("components", {}).get("combat", {})
 		var blast_range := maxf(0.0, float(combat.get("blast_range", unit.get("blast_range", 0.0))))
-		var candidates: Array = world.query_combat_entities_near(Vector2(enemy["pos"]), blast_range) if blast_range > 0.0 else [enemy]
+		_restore_damage_fields(unit)
+		var source: Dictionary = {}
+		if blast_range > 0.0:
+			source = world.object_record_by_id(int(unit.get("source_unit_id", -1)), int(unit.get("team", 0)))
+		var original_blast := float(source.get("combat", {}).get("blast_range", 0.0)) > 0.0
+		var candidates: Array = [enemy]
+		if original_blast:
+			candidates = _blast_candidates(Vector2(enemy["pos"]), blast_range, int(source.combat.blast_level_offence))
+		elif blast_range > 0.0:
+			candidates = world.query_combat_entities_near(Vector2(enemy["pos"]), blast_range)
 		var source_context: Dictionary = world.combat_source_context(unit)
 		var friendly_fire := bool(combat.get("friendly_fire", false))
 		for candidate_value in candidates:
 			var candidate: Dictionary = candidate_value
 			if float(candidate.get("hp", 0.0)) <= 0.0:
 				continue
-			if not friendly_fire and world.are_teams_allied(int(unit.get("team", 0)), int(candidate.get("team", 0))):
+			if original_blast and candidate.id == unit.id:
 				continue
-			var impact_damage := CombatRules.entity_damage(unit, candidate)
+			var owner_only := original_blast and int(combat.get("unit_class", -1)) in [24, 35]
+			var protected: bool = candidate.team == unit.team if owner_only else world.are_teams_allied(int(unit.get("team", 0)), int(candidate.get("team", 0)))
+			if not friendly_fire and protected:
+				continue
+			var impact_damage := CombatRules.entity_damage(unit, candidate, 1.0, _terrain_damage_multiplier(candidate))
 			if unit.has("service_weapon"): impact_damage += preload("res://scripts/expedition.gd").bonus_damage(unit)
 			impact_damage = _apply_impact_damage(candidate, impact_damage, source_context, -1, player_team)
 			if int(candidate.get("id", -1)) == int(enemy.get("id", -2)):
@@ -524,12 +542,14 @@ func spawn_projectile(attacker: Dictionary, target: Dictionary, lateral_offset: 
 		projectile_radius = maxf(float(radius_values[0]), float(radius_values[1]) if radius_values.size() > 1 else 0.0)
 	var attacker_source: Dictionary = world.object_record_by_id(int(attacker.get("source_unit_id", -1)), int(attacker.get("team", 0)))
 	var source_blast_level := int(attacker_source.get("combat", {}).get("blast_level_offence", 3))
+	var original_blast := float(attacker_source.get("combat", {}).get("blast_range", 0.0)) > 0.0
 	var projectile := {
 		"id": projectile_entity_id,
 		"kind": "projectile",
 		"projectile_unit_id": projectile_unit_id,
 		"team": int(attacker.get("team", 0)),
 		"source_id": int(attacker.get("id", -1)),
+		"building_damage_floor": CombatRules.building_damage_floor(int(attacker.get("source_unit_id", -1)), int(attacker_source.get("unit_class", -1))),
 		"source_is_worker": world.entity_is_worker(attacker),
 		"target_id": int(target.get("id", -1)),
 		"attack_ground": ground_attack,
@@ -555,6 +575,7 @@ func spawn_projectile(attacker: Dictionary, target: Dictionary, lateral_offset: 
 		"base_damage": float(attacker.get("attack_damage", 1.0)),
 		"blast_range": maxf(0.0, float(combat.get("blast_range", attacker.get("blast_range", 0.0)))),
 		"friendly_fire": bool(combat.get("friendly_fire", false)),
+		"blast_level": source_blast_level if original_blast else -1,
 		"blast_falloff": String(combat.get("blast_falloff", "none")),
 		# Resolve from the projectile DAT, including upgrades and old saves whose
 		# combat component predates impact presentation metadata.
@@ -637,14 +658,15 @@ func _destroy_trees_at_impact(projectile: Dictionary) -> void:
 	var position := Vector2(projectile["pos"])
 	# The cell index contains authoritative resources, including unexplored
 	# forest. Work scales with the blast footprint, not the entire map.
-	var lower := Vector2i(floori(position.x - radius), floori(position.y - radius))
-	var upper := Vector2i(floori(position.x + radius), floori(position.y + radius))
+	var lower := Vector2i(floori(position.x - radius - 1), floori(position.y - radius - 1))
+	var upper := Vector2i(floori(position.x + radius + 1), floori(position.y + radius + 1))
+	var source: Dictionary = world.resource_stats("tree")
 	for y in range(maxi(0, lower.y), mini(world.map_size.y - 1, upper.y) + 1):
 		for x in range(maxi(0, lower.x), mini(world.map_size.x - 1, upper.x) + 1):
 			for resource in world.resource_nodes_by_cell.get(y * world.map_size.x + x, []):
 				if String(resource.get("kind", "")) != "tree" or int(resource.get("amount", 0)) <= 0:
 					continue
-				if position.distance_squared_to(Vector2(resource["pos"])) > radius * radius:
+				if not _within_original_blast(resource, source, position, radius, int(projectile.get("blast_level", 1))):
 					continue
 				world.set_entity_field(resource, "amount", 0)
 				world.update_resource_state(resource)
@@ -654,11 +676,44 @@ func _destroy_trees_at_impact(projectile: Dictionary) -> void:
 func _impact_candidates(projectile: Dictionary, target: Variant) -> Array:
 	var blast_range := maxf(0.0, float(projectile.get("blast_range", 0.0)))
 	if blast_range > 0.0:
+		if not projectile.has("blast_level"):
+			var shooter = world.find_combat_target(int(projectile.get("source_id", -1)))
+			if shooter is Dictionary:
+				var source: Dictionary = world.object_record_by_id(int(shooter.get("source_unit_id", -1)), int(shooter.get("team", 0)))
+				if float(source.get("combat", {}).get("blast_range", 0.0)) > 0.0:
+					projectile["blast_level"] = int(source.combat.blast_level_offence)
+		var level := int(projectile.get("blast_level", -1))
+		if level >= 0:
+			return _blast_candidates(Vector2(projectile["pos"]), blast_range, level)
 		return world.query_combat_entities_near(Vector2(projectile["pos"]), blast_range)
 	if target == null or float(target.get("hp", 0.0)) <= 0.0 or not bool(projectile.get("accurate", false)):
 		return []
 	var collision_radius := float(projectile.get("radius", 0.1)) + float(target.get("footprint_radius", 0.3)) + 0.08
 	return [target] if Vector2(projectile["pos"]).distance_to(Vector2(target["pos"])) <= collision_radius else []
+
+
+func _blast_candidates(center: Vector2, radius: float, level: int) -> Array:
+	var result: Array = []
+	var bounds := Rect2(center - Vector2.ONE * radius, Vector2.ONE * (2.0 * radius))
+	for candidate in world.spatial_index.query_aabb(bounds):
+		if float(candidate.get("hp", 0)) <= 0 or candidate.has("amount"):
+			continue
+		var source: Dictionary = world.object_record_by_id(int(candidate.get("source_unit_id", -1)), int(candidate.get("team", 0)))
+		if _within_original_blast(candidate, source, center, radius, level):
+			result.append(candidate)
+	result.sort_custom(func(a, b): return int(a.id) < int(b.id))
+	return result
+
+
+func _within_original_blast(target: Dictionary, source: Dictionary, center: Vector2, radius: float, level: int) -> bool:
+	if int(source.get("combat", {}).get("blast_defense_level", 3)) < level:
+		return false
+	var half_size := Vector2.ONE * float(target.get("footprint_radius", 0.0))
+	var dimensions: Array = source.get("geometry", {}).get("radius", [])
+	if dimensions.size() >= 2:
+		half_size = Vector2(float(dimensions[0]), float(dimensions[1]))
+	var offset := ((Vector2(target.pos) - center).abs() - half_size).max(Vector2.ZERO)
+	return offset.length_squared() < radius * radius
 
 
 func _apply_impact_damage(target: Dictionary, damage: float, source_context: Dictionary, projectile_id: int, player_team: int, crew: Array = []) -> float:
@@ -698,6 +753,8 @@ func _apply_impact_damage(target: Dictionary, damage: float, source_context: Dic
 func _can_damage(projectile: Dictionary, candidate: Dictionary) -> bool:
 	if float(candidate.get("hp", 0.0)) <= 0.0:
 		return false
+	if int(projectile.get("blast_level", -1)) >= 0 and int(candidate.id) == int(projectile.get("source_id", -1)):
+		return false
 	if bool(projectile.get("friendly_fire", false)):
 		return true
 	return not world.are_teams_allied(int(projectile.get("team", 0)), int(candidate.get("team", 0)))
@@ -706,4 +763,32 @@ func _can_damage(projectile: Dictionary, candidate: Dictionary) -> bool:
 func _damage_at_impact(projectile: Dictionary, target: Dictionary) -> float:
 	var multiplier := 1.5 if float(target.get("elevation", 0.0)) < float(projectile.get("origin_elevation", 0.0)) else 1.0
 	var attacks: Array = projectile.get("attacks", [])
-	return CombatRules.damage_from_attacks(attacks, target, multiplier, float(projectile.get("base_damage", 1.0))) + float(projectile.get("service_damage", 0.0))
+	if not projectile.has("building_damage_floor"):
+		var shooter = world.find_combat_target(int(projectile.get("source_id", -1)))
+		if shooter is Dictionary:
+			_restore_damage_fields(shooter)
+			projectile["building_damage_floor"] = CombatRules.building_damage_floor(int(shooter.get("source_unit_id", -1)), int(shooter.components.combat.get("unit_class", -1)))
+	var base := CombatRules.damage_from_attacks(attacks, target, multiplier, float(projectile.get("base_damage", 1.0)), float(projectile.get("building_damage_floor", 1.0)), _terrain_damage_multiplier(target))
+	return base + float(projectile.get("service_damage", 0.0))
+
+
+func _restore_damage_fields(entity: Dictionary) -> void:
+	var combat: Dictionary = entity.get("components", {}).get("combat", {})
+	if combat.has("terrain_defense_restriction") and combat.has("unit_class"):
+		return
+	var source: Dictionary = world.object_record_by_id(int(entity.get("source_unit_id", -1)), int(entity.get("team", 0)))
+	combat["unit_class"] = int(source.get("unit_class", -1))
+	combat["terrain_defense_restriction"] = int(source.get("combat", {}).get("terrain_defense_restriction", -2))
+
+
+func _terrain_damage_multiplier(target: Dictionary) -> float:
+	_restore_damage_fields(target)
+	var restriction := int(target.get("components", {}).get("combat", {}).get("terrain_defense_restriction", -2))
+	if restriction == -1:
+		return 1.0
+	var grid = world.navigation_grid
+	if restriction < 0 or restriction >= grid.terrain_restrictions.size():
+		return -1.0
+	var terrain_id: int = grid.terrain_id(Vector2i(Vector2(target["pos"]).floor()))
+	var factors: Array = grid.terrain_restrictions[restriction].get("accessible_damage_multiplier", [])
+	return float(factors[terrain_id]) if terrain_id >= 0 and terrain_id < factors.size() else 1.0

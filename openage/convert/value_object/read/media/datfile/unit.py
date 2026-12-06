@@ -761,7 +761,7 @@ class ProjectileUnit(ActionUnit):
         ]
 
         if game_version.edition.game_id == "ROR":
-            data_format.append((SKIP, "default_armor", StorageType.INT_MEMBER, "uint8_t"))
+            data_format.append((READ_GEN, "default_armor", StorageType.INT_MEMBER, "uint8_t"))
         else:
             data_format.append((SKIP, "default_armor", StorageType.INT_MEMBER, "int16_t"))
 
@@ -776,7 +776,7 @@ class ProjectileUnit(ActionUnit):
                 ref_type=HitType,
                 length="armor_count",
             )),
-            (SKIP, "boundary_id", StorageType.ID_MEMBER, EnumLookupMember(
+            (READ_GEN if game_version.edition.game_id == "ROR" else SKIP, "boundary_id", StorageType.ID_MEMBER, EnumLookupMember(
                 # the damage received by this unit is multiplied by
                 # the accessible values on the specified terrain restriction
                 raw_type="int16_t",
@@ -816,12 +816,13 @@ class ProjectileUnit(ActionUnit):
         if game_version.edition.game_id not in ("ROR", "AOE1DE"):
             data_format.append((READ_GEN, "accuracy_dispersion", StorageType.FLOAT_MEMBER, "float"))
 
+        display_access = READ_GEN if game_version.edition.game_id == "ROR" else SKIP
         data_format.extend([
             (READ_GEN, "attack_sprite_id", StorageType.ID_MEMBER, "int16_t"),
-            (SKIP, "melee_armor_displayed", StorageType.INT_MEMBER, "int16_t"),
-            (SKIP, "attack_displayed", StorageType.INT_MEMBER, "int16_t"),
-            (SKIP, "range_displayed", StorageType.FLOAT_MEMBER, "float"),
-            (SKIP, "reload_time_displayed", StorageType.FLOAT_MEMBER, "float"),
+            (display_access, "melee_armor_displayed", StorageType.INT_MEMBER, "int16_t"),
+            (display_access, "attack_displayed", StorageType.INT_MEMBER, "int16_t"),
+            (display_access, "range_displayed", StorageType.FLOAT_MEMBER, "float"),
+            (display_access, "reload_time_displayed", StorageType.FLOAT_MEMBER, "float"),
         ])
 
         if game_version.edition.game_id == "AOE2DE":
@@ -976,7 +977,8 @@ class LivingUnit(ProjectileUnit):
             ])
 
         # unit stats display of pierce armor
-        data_format.append((SKIP, "pierce_armor_displayed", StorageType.INT_MEMBER, "int16_t"))
+        display_access = READ_GEN if game_version.edition.game_id == "ROR" else SKIP
+        data_format.append((display_access, "pierce_armor_displayed", StorageType.INT_MEMBER, "int16_t"))
 
         return data_format
 

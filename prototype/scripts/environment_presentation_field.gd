@@ -26,7 +26,9 @@ func configure(items: Array) -> void:
 		var item: Dictionary = item_value
 		item_count += 1
 		if String(item.get("presentation_layer", "scenery")) == "ambient_actor":
-			ambient_items.append(item)
+			var bird := item.duplicate()
+			preload("res://scripts/render_world.gd").prepare_bird_flight(bird)
+			ambient_items.append(bird)
 			continue
 		static_items.append(item)
 	static_items.sort_custom(func(left, right): return int(left.get("id", 0)) < int(right.get("id", 0)))

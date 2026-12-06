@@ -85,6 +85,21 @@ func archetype(alias: String) -> Dictionary:
 	return runtime_catalog.get("archetypes", {}).get(alias, {})
 
 
+func unit_kind_for_source(source_id: int) -> String:
+	var aliases := archetype_aliases("unit")
+	for alias in aliases:
+		if int(archetype(alias).get("identifiers", {}).get("source_unit_id", -1)) == source_id:
+			return alias
+	for alias in aliases:
+		var metadata: Dictionary = archetype(alias).get("runtime", {})
+		var matches_source := func(value): return int(value) == source_id
+		if metadata.get("source_mapping_excluded_ids", []).any(matches_source):
+			continue
+		if metadata.get("source_variant_unit_ids", []).any(matches_source) or metadata.get("presentation_variants", {}).has(str(source_id)):
+			return alias
+	return ""
+
+
 func identifiers(alias: String) -> Dictionary:
 	return archetype(alias).get("identifiers", {}).duplicate(true)
 

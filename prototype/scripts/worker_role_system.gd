@@ -30,14 +30,19 @@ func effects_for(worker: Dictionary) -> Array:
 	return effects
 
 
-func restore_mine_yield(worker: Dictionary) -> void:
-	var component: Dictionary = worker.get("components", {}).get("worker", {})
-	if component.has("harvest_multiplier") or int(worker.get("worker_role_source_unit_id", -1)) < 0:
+func restore_task_source(worker: Dictionary) -> void:
+	var profile: Dictionary = worker.get("worker_role_profile", {})
+	if profile.is_empty():
 		return
-	var multiplier := _configure_harvest_multiplier(worker, component, component.get("commands", []))
-	if multiplier != 1.0:
-		worker["carry_capacity"] = float(worker["carry_capacity"]) * multiplier
-		worker["components"]["resource_carrier"]["capacity"] = worker["carry_capacity"]
+	var backup: Dictionary = worker.get("_worker_base_task", {})
+	if not backup.has("corpse_source_id"):
+		# Older saves only switched the attack record when throwing a hunting spear.
+		apply(worker, profile)
+	else:
+		var team := int(worker.get("team", 0))
+		var source: Dictionary = world.object_record_by_id(int(profile.get("role_source_unit_id", -1)), team)
+		if not source.is_empty():
+			_apply_role_death(worker, source)
 
 
 func _configure_harvest_multiplier(worker: Dictionary, component: Dictionary, commands: Array) -> float:
@@ -67,6 +72,15 @@ func profile_for_resource(worker: Dictionary, resource: Dictionary) -> Dictionar
 func profile_for_resource_type(worker: Dictionary, resource_type_id: int) -> Dictionary:
 	var worker_runtime: Dictionary = world.data_repository.archetype(String(worker.get("kind", ""))).get("runtime", {})
 	return worker_runtime.get("worker_resource_profiles", {}).get(String.num_int64(resource_type_id), {}).duplicate(true)
+
+
+func profile_for_source(kind: String, source_id: int) -> Dictionary:
+	var runtime: Dictionary = world.data_repository.archetype(kind).get("runtime", {})
+	for group in ["worker_resource_profiles", "worker_task_profiles"]:
+		for profile: Dictionary in runtime.get(group, {}).values():
+			if int(profile.get("role_source_unit_id", -1)) == source_id:
+				return profile.duplicate(true)
+	return {}
 
 
 func profile_for_task(worker: Dictionary, task_name: String) -> Dictionary:
@@ -101,11 +115,11 @@ func profile_for_hunt(worker: Dictionary, target: Dictionary) -> Dictionary:
 	return world.data_repository.archetype(String(worker.get("kind", ""))).get("runtime", {}).get("worker_task_profiles", {}).get(profile_name, {}).duplicate(true)
 
 
-func apply(worker: Dictionary, profile: Dictionary, combat_role: bool = false) -> bool:
-	return bool(world.mutate_entity(worker, _mutate_apply.bind(worker, profile, combat_role)))
+func apply(worker: Dictionary, profile: Dictionary, _combat_role: bool = false) -> bool:
+	return bool(world.mutate_entity(worker, _mutate_apply.bind(worker, profile)))
 
 
-func _mutate_apply(worker: Dictionary, profile: Dictionary, combat_role: bool = false) -> bool:
+func _mutate_apply(worker: Dictionary, profile: Dictionary) -> bool:
 	if profile.is_empty():
 		clear(worker)
 		return false
@@ -121,7 +135,7 @@ func _mutate_apply(worker: Dictionary, profile: Dictionary, combat_role: bool = 
 	var identity: Dictionary = worker.get("components", {}).get("identity", {})
 	identity["task_source_unit_id"] = role_source_id
 	identity["task_source_key"] = String(role_source.get("key", ""))
-	if combat_role and not role_source.is_empty():
+	if not role_source.is_empty():
 		_apply_combat_source(worker, role_source)
 	return true
 
@@ -143,6 +157,9 @@ func _mutate_clear(worker: Dictionary) -> void:
 		var task_backup: Dictionary = worker["_worker_base_task"]
 		world.set_entity_field(worker, "gather_interval", task_backup.get("gather_interval", worker.get("gather_interval", 1.0)))
 		world.set_entity_field(worker, "carry_capacity", task_backup.get("carry_capacity", worker.get("carry_capacity", 0.0)))
+		for field in ["corpse_source_id", "corpse_duration", "death_duration"]:
+			if task_backup.has(field):
+				world.set_entity_field(worker, field, task_backup[field])
 		var components: Dictionary = worker.get("components", {})
 		components["worker"] = task_backup.get("worker_component", {}).duplicate(true)
 		components["resource_carrier"] = task_backup.get("carrier_component", {}).duplicate(true)
@@ -199,9 +216,13 @@ func _mutate_apply_task_source(worker: Dictionary, source: Dictionary) -> void:
 	worker["_worker_base_task"] = {
 		"gather_interval": worker.get("gather_interval", 1.0),
 		"carry_capacity": worker.get("carry_capacity", 0.0),
+		"corpse_source_id": worker.get("corpse_source_id", -1),
+		"corpse_duration": worker.get("corpse_duration", 0.0),
+		"death_duration": worker.get("death_duration", 0.1),
 		"worker_component": worker_component.duplicate(true),
 		"carrier_component": carrier_component.duplicate(true),
 	}
+	_apply_role_death(worker, source)
 	var role_source_id := int(source.get("unit_id", -1))
 	var work_rate := maxf(0.01, float(source.get("work_rate", 1.0)))
 	var capacity := maxf(0.0, float(source.get("resources", {}).get("capacity", 0.0)))
@@ -222,6 +243,12 @@ func _mutate_apply_task_source(worker: Dictionary, source: Dictionary) -> void:
 	worker_component["task_group"] = int(source.get("links", {}).get("task_group", 0))
 	worker_component["drop_site_ids"] = source.get("resources", {}).get("drop_site_ids", []).duplicate()
 	carrier_component["capacity"] = capacity
+
+
+func _apply_role_death(worker: Dictionary, source: Dictionary) -> void:
+	world.set_entity_field(worker, "corpse_source_id", int(source.get("links", {}).get("dead_unit_id", -1)))
+	world.set_entity_field(worker, "corpse_duration", world.corpse_animation_duration(source, int(worker["team"])))
+	world.set_entity_field(worker, "death_duration", world.source_death_animation_duration(source, float(worker.get("death_duration", 0.1))))
 
 
 func _effect_matches_source(command: Dictionary, source: Dictionary, source_id: int) -> bool:
@@ -270,7 +297,7 @@ func _mutate_apply_combat_source(worker: Dictionary, source: Dictionary) -> void
 	world.set_entity_field(worker, "attack_range", float(source_combat.get("range_max", 0.0)))
 	world.set_entity_field(worker, "blast_range", float(source_combat.get("blast_range", 0.0)))
 	world.set_entity_field(worker, "projectile_id", int(source_combat.get("projectile_id", -1)))
-	world.set_entity_field(worker, "combat_enabled", not attacks.is_empty())
+	world.set_entity_field(worker, "combat_enabled", previous_combat_enabled or not attacks.is_empty())
 	component["attacks"] = attacks
 	component["armors"] = source_combat.get("armors", []).duplicate(true)
 	component["base_armor"] = float(source_combat.get("base_armor", 0.0))

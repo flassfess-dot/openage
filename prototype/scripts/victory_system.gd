@@ -72,7 +72,9 @@ func conquest_winners(teams: Array, context: Dictionary) -> Array[int]:
 	var conquest_presence: Variant = context.get("conquest_presence")
 	for team_value in teams:
 		var team := int(team_value)
-		var has_units: bool = bool(conquest_presence.get(team, false)) if conquest_presence != null else context.get("units", []).any(func(unit): return int(unit.get("team", 0)) == team and float(unit.get("hp", 0.0)) > 0.0 and "capturable" not in unit.get("behavior_tags", []) and "noncombat_target" not in unit.get("behavior_tags", []))
+		var has_units: bool = bool(conquest_presence.get(team, false)) if conquest_presence != null else context.get("units", []).any(func(unit):
+			var tags: Array = unit.get("behavior_tags", [])
+			return int(unit.get("team", 0)) == team and float(unit.get("hp", 0.0)) > 0.0 and "noncombat_target" not in tags and ("capturable" not in tags or bool(unit.get("combat_enabled", false))))
 		var has_buildings: bool = false if conquest_presence != null else context.get("buildings", []).any(func(building): return int(building.get("team", 0)) == team and float(building.get("hp", 0.0)) > 0.0 and bool(building.get("counts_for_conquest", true)))
 		if has_units or has_buildings:
 			active.append(team)

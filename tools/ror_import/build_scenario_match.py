@@ -126,7 +126,7 @@ SOURCE_AI_DOCUMENTED_NOOP_MARKERS = (
 )
 PRESENTATION_ONLY_SOURCE_IDS = {162, 330}
 SOURCE_AI_MARKER_IDS = {112}
-PREDATOR_SOURCE_IDS = {1, 126}
+PREDATOR_SOURCE_IDS = {1, 89, 126, 362}
 # Flat clumps, bones and cracks are source terrain decoration. They must never
 # enter the depth-sorted scenery layer where they could cover moving units.
 SOURCE_GROUND_DECAL_IDS = {
@@ -331,9 +331,9 @@ def classify_gaia_object(source_id: int, record: dict[str, Any]) -> str:
         return "forest_resource"
     if unit_class == 34:
         return "static_obstruction"
-    if unit_class == 10 and unit_type == 70:
+    if unit_class in (9, 10) and unit_type == 70:
         return "wildlife"
-    if unit_class == 10 and unit_type == 40:
+    if unit_class in (10, 38) and unit_type == 40:
         return "ambient_actor"
     if unit_class == 14:
         return "presentation_scenery"
@@ -1059,6 +1059,8 @@ def runtime_entities(
                     "animated": owner_category == "ambient_actor",
                 }
             )
+            if owner_category == "ambient_actor" and "speed" in source_record:
+                presentation_environment[-1]["flight_speed"] = float(source_record["speed"])
             source_entities.append(source)
             continue
         if (

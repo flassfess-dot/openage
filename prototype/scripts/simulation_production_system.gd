@@ -595,7 +595,8 @@ func _unit_option_details(building: Dictionary, team: int, kind: String) -> Dict
 	if not reason.is_empty(): return _remember_option_template(key, {"reason": reason})
 	var cost: Dictionary = world.unit_resource_cost(kind, team)
 	var population_cost: int = world.unit_population_cost(kind, team)
-	var duration := maxf(0.05, float(world.unit_stats(kind).get("creation_time", world.object_record_for(kind, team).get("production", {}).get("creation_time", 1.0))))
+	var source: Dictionary = world.current_production_source(kind, team)
+	var duration := maxf(0.05, float(source.get("production", {}).get("creation_time", world.unit_stats(kind).get("creation_time", 1.0))))
 	return _remember_option_template(key, {"reason": "", "cost": cost, "population_cost": population_cost, "duration": duration})
 
 func _research_option_details(team: int, technology_id: int, expected_location: int) -> Dictionary:

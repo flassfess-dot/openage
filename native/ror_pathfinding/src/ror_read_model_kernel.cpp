@@ -1127,7 +1127,8 @@ Dictionary RoRReadModelKernel::advance_ordered_unit_span(const Dictionary &conte
         bool checked_already = false, moved_natively = false;
         int32_t failure_reason = 18;
         const String task = unit.get(task_key, String());
-        if (full_actor_pipeline) {
+        const bool turns_in_steps = unit.has(ROR_FIELD("master_turn_angle_count"));
+        if (full_actor_pipeline && !turns_in_steps) {
             if (task == ROR_TEXT("gather") && actor_batch.gather_controller &&
                     advance_worksite_clock(unit, id, delta, actor_batch, movement_batch)) {
                 if (actor_batch.journal && coalesced_activity) clock_only_workers[id] = true;
@@ -1145,7 +1146,7 @@ Dictionary RoRReadModelKernel::advance_ordered_unit_span(const Dictionary &conte
         }
         const bool move_task = task == ROR_TEXT("move") || task == ROR_TEXT("attack_move");
         bool continued_prepared = false;
-        if (common_pipeline && move_task && !unit.is_read_only() && double(unit.get(hp_key, 0.0)) > 0.0 &&
+        if (common_pipeline && move_task && !turns_in_steps && !unit.is_read_only() && double(unit.get(hp_key, 0.0)) > 0.0 &&
                 int64_t(unit.get(retaliation_key, -1)) < 0) {
             const Dictionary parts = unit.get(parts_key, Dictionary()), conversion = parts.get(faith_key, Dictionary());
             if (!bool(conversion.get(enabled_key, false))) {
@@ -1187,7 +1188,7 @@ Dictionary RoRReadModelKernel::advance_ordered_unit_span(const Dictionary &conte
                 }
             }
         }
-        if (!common_pipeline && double(unit.get(hp_key, 0.0)) > 0.0 && move_task) {
+        if (!common_pipeline && !turns_in_steps && double(unit.get(hp_key, 0.0)) > 0.0 && move_task) {
             ++attempts;
             checked_already = true;
             if (!bindings_fresh) {

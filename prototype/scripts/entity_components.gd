@@ -27,6 +27,16 @@ static func is_worker(entity: Dictionary) -> bool:
 	return entity.get("behavior_tags", []).is_empty() and String(entity.get("kind", "")) == "villager"
 
 
+static func master_can_work(source: Dictionary, behavior_tags: Array) -> bool:
+	var commands: Array = source.get("commands", [])
+	if commands.is_empty():
+		return false
+	var unit_class := int(source.get("unit_class", -1))
+	if unit_class < 0:
+		return "worker" in behavior_tags
+	return unit_class == 4 or (unit_class == 21 and commands.any(func(command): return int(command.get("type", -1)) == 5))
+
+
 static func conversion_class_multiplier(unit_class: int, behavior_tags: Array, movement_domain: String) -> float:
 	match unit_class:
 		23, 35: return 0.125
@@ -73,6 +83,9 @@ static func for_unit(entity_id: int, team: int, civilization_id: int, kind: Stri
 	var cargo_runtime: Dictionary = stats.get("runtime", {}).get("cargo", {})
 	var trade_runtime: Dictionary = stats.get("runtime", {}).get("trade", {})
 	var projectile_impact_runtime: Dictionary = stats.get("runtime", {}).get("projectile_impact", {})
+	var friendly_fire := bool(projectile_impact_runtime.get("friendly_fire", false))
+	if float(combat_source.get("blast_range", 0.0)) > 0.0:
+		friendly_fire = unit_class not in [24, 35]
 	var trade_command: Dictionary = {}
 	for command_value in command_data:
 		var command: Dictionary = command_value
@@ -128,11 +141,13 @@ static func for_unit(entity_id: int, team: int, civilization_id: int, kind: Stri
 			"attacks": attacks,
 			"armors": armors,
 			"base_armor": float(combat_source.get("base_armor", 0.0)),
+			"unit_class": unit_class,
+			"terrain_defense_restriction": int(combat_source.get("terrain_defense_restriction", -2)),
 			"attack_period": float(combat_source.get("attack_period", stats.get("attack_period", 0.0))),
 			"range_min": float(combat_source.get("range_min", stats.get("range_min", 0.0))),
 			"range_max": float(combat_source.get("range_max", stats.get("range", 0.0))),
 			"blast_range": float(combat_source.get("blast_range", 0.0)),
-			"friendly_fire": bool(projectile_impact_runtime.get("friendly_fire", false)),
+			"friendly_fire": friendly_fire,
 			"blast_falloff": String(projectile_impact_runtime.get("blast_falloff", "none")),
 			"impact_effect_graphic_id": int(projectile_impact_runtime.get("impact_effect_graphic_id", -1)),
 			"accuracy": int(combat_source.get("accuracy", stats.get("accuracy", 0))),
@@ -214,7 +229,7 @@ static func for_unit(entity_id: int, team: int, civilization_id: int, kind: Stri
 			"trip_count": 0,
 		},
 		"worker": {
-			"enabled": (unit_class == 4 or "worker" in behavior_tags) and not command_data.is_empty(),
+			"enabled": master_can_work(source, behavior_tags),
 			"work_rate": float(source.get("work_rate", stats.get("work_rate", 0.0))),
 			"commands": command_data,
 			"task_group": int(source.get("links", {}).get("task_group", 0)),
