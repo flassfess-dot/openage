@@ -85,7 +85,7 @@ func verify_stable_cavalry_line(catalog) -> void:
 		assert_equal(world.get_resource_amount(1, 1), wood_before - 1200, "Scythe Chariot reserves original wood cost")
 		assert_equal(world.get_resource_amount(1, 3), gold_before - 800, "Scythe Chariot reserves original gold cost")
 		world.update_production(150.0)
-	assert_unit_variant(catalog, chariot, 339, "scythe_chariot", 138.0, 9.0, "Scythe Chariot")
+	assert_unit_variant(catalog, chariot, 339, "scythe_chariot", 137.0, 9.0, "Scythe Chariot")
 	var future: Dictionary = world.add_unit(1, "chariot", Vector2(10.0, 10.0), false)
 	assert_equal(future.get("source_unit_id"), 339, "future Chariots inherit Scythe Chariot upgrade")
 	assert_near(float(future.get("max_hp", 0.0)), float(chariot.get("max_hp", 0.0)), 0.001, "existing and future Scythe Chariots keep the same Nobility health bonus")

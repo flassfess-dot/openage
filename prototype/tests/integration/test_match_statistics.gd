@@ -12,6 +12,7 @@ func _initialize() -> void:
 	world.player_registry.configure([{"team": 1}, {"team": 2}])
 	var catalog := Catalog.new()
 	catalog.load_generated_data()
+	verify_technology_score(catalog)
 	world.set_gamespec(catalog.gamespec_data)
 	world.set_object_catalog(catalog.object_catalog_data)
 	world.set_runtime_catalog(catalog.runtime_catalog_data)
@@ -76,3 +77,17 @@ func _initialize() -> void:
 
 func check(value: bool, message: String) -> void:
 	if not value: failures.append(message)
+
+
+func verify_technology_score(catalog) -> void:
+	var world := World.new(Vector2i(12, 12))
+	world.player_registry.configure([{"team": 1}, {"team": 2}])
+	world.set_object_catalog(catalog.object_catalog_data)
+	world.match_statistics.update_scores(world)
+	var initial := int(world.match_statistics.teams[1].score)
+	world.grant_technology(1, 73)
+	world.match_statistics.update_scores(world)
+	check(world.match_statistics.teams[1].score == initial, "Phalanx grants no research or leadership points")
+	world.grant_technology(1, 46)
+	world.match_statistics.update_scores(world)
+	check(world.match_statistics.teams[1].score == initial + 52, "first counted research earns two points and the fifty-point lead")

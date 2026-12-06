@@ -149,8 +149,8 @@ func verify_farm_build_gather_reseed(catalog) -> void:
 	if research != null:
 		world.update_production(40.0)
 	assert_true(world.get_researched_technologies(1).has(81), "Domestication completes after original research time")
-	assert_equal(farm.get("amount"), previous_amount + 75, "Domestication adds 75 food to existing Farm")
-	assert_equal(farm.get("max_amount"), previous_maximum + 75, "Domestication increases existing Farm capacity")
+	assert_equal(farm.get("amount"), previous_amount, "Domestication preserves the remaining food in a seeded Farm")
+	assert_equal(farm.get("max_amount"), previous_maximum, "Domestication preserves the capacity of a seeded Farm")
 	world.grant_technology(1, 102)
 	assert_equal(market.get("source_unit_id"), 116, "Bronze Age upgrades existing Market to Roman source variant 116")
 	assert_equal(catalog.building_frame_info(market).get("asset_name"), "graphic_871_p1", "upgraded Market resolves player-one Roman palette")
@@ -160,8 +160,8 @@ func verify_farm_build_gather_reseed(catalog) -> void:
 	assert_true(plow != null, "Plow enters normal upgraded Market research queue")
 	if plow != null:
 		world.update_production(75.0)
-	assert_equal(farm.get("amount"), previous_amount + 75, "Plow adds 75 food to existing Farm")
-	assert_equal(farm.get("max_amount"), previous_maximum + 75, "Plow increases existing Farm capacity")
+	assert_equal(farm.get("amount"), previous_amount, "Plow preserves the remaining food in a seeded Farm")
+	assert_equal(farm.get("max_amount"), previous_maximum, "Plow preserves the capacity of a seeded Farm")
 	world.grant_technology(1, 103)
 	previous_amount = int(farm.get("amount", 0))
 	previous_maximum = int(farm.get("max_amount", 0))

@@ -1,6 +1,7 @@
 extends SceneTree
 
 const AiEconomicPlanner := preload("res://scripts/ai_economic_planner.gd")
+const Checkpoint := preload("res://scripts/game_checkpoint.gd")
 const Commands := preload("res://scripts/commands.gd")
 const GameController := preload("res://scripts/game_controller.gd")
 const ResourceCatalog := preload("res://scripts/resource_catalog.gd")
@@ -14,6 +15,7 @@ func _initialize() -> void:
 	var catalog = ResourceCatalog.new()
 	catalog.load()
 	verify_source_contracts_and_age_replacements(catalog)
+	verify_completed_age_effects(catalog)
 	verify_government_center_pipeline(catalog)
 	if failures.is_empty():
 		print("I12-015 core building age and Government Center pipeline tests passed")
@@ -57,7 +59,7 @@ func verify_source_contracts_and_age_replacements(catalog) -> void:
 	house["hp"] = 37.5
 	house.get("components", {}).get("health", {})["current"] = 37.5
 	var stone_center_projection: Dictionary = world.compact_render_projection(town_center)
-	assert_true(not stone_center_projection.has("presentation_facing"), "Stone Age Town Center projection starts on the default facet")
+	assert_equal(stone_center_projection.get("presentation_facing"), 1, "Stone Age applies the original Town Center graphic facet")
 
 	world.grant_technology(1, 101)
 	assert_equal(town_center.get("presentation_facing"), 2, "Roman Tool Age Town Center selects its Tool/RoR source facet")
@@ -109,6 +111,93 @@ func verify_source_contracts_and_age_replacements(catalog) -> void:
 	assert_equal(canonical_source_id(canonical, house_id), 154, "canonical snapshot records upgraded House identity")
 	assert_equal(canonical_source_id(canonical, barracks_id), 132, "canonical snapshot records upgraded Barracks identity")
 	assert_equal(canonical_source_id(canonical, storage_id), 105, "canonical snapshot records upgraded Storage Pit identity")
+
+
+func verify_completed_age_effects(catalog) -> void:
+	var world = configured_world(catalog)
+	for resource in range(4):
+		world.set_resource_amount(1, resource, 10000)
+	# Preplaced buildings provide the age prerequisites. Each age still has to
+	# complete in the Town Center before its replacements and unlocks take effect.
+	var structures := {}
+	var kinds := ["town_center", "house", "granary", "storage_pit", "barracks", "dock", "stable",
+		"market", "archery_range", "temple", "government_center"]
+	for i in kinds.size():
+		structures[kinds[i]] = world.add_building(1300 + i, kinds[i], Vector2(3 + 6 * (i % 6), 3 + 6 * floori(i / 6.0)), 1)
+	var scout: Dictionary = world.add_unit(1, "scout", Vector2(16.5, 38.5), false)
+	var rival: Dictionary = world.add_unit(2, "scout", Vector2(4.5, 21.5), false)
+	var worker: Dictionary = world.add_unit(1, "villager", Vector2(3, 14), false)
+	var visible_range := float(scout.components.vision.range)
+	var rival_range := float(rival.components.vision.range)
+	var unlocks := {101: [17, 19, 84, 87, 101, 347], 102: [0, 37, 49, 82, 104], 103: [276]}
+	var center_icons := {100: 34, 101: 35, 102: 36, 103: 38}
+	assert_equal(world._build_option(1, "town_center").get("icon_id"), center_icons[100], "Stone Age Town Center icon")
+	for age in [101, 102, 103]:
+		var before := int(world.get_current_age(1))
+		var next_visible_cell: Vector2 = scout.pos + Vector2(visible_range + 2.0, 0)
+		world.update_fog_of_war()
+		assert_equal(world.get_fog_state_at(1, next_visible_cell), 0, "age %d scout sight starts short of the target cell" % age)
+		for object_id in unlocks[age]:
+			assert_true(not world.is_object_available(1, object_id), "object %d waits for age %d" % [object_id, age])
+		var order: Variant = world.enqueue_research(1300, 1, age)
+		assert_true(order != null, "age %d enters the Town Center queue" % age)
+		if order == null:
+			return
+		world.update_production(float(order.duration) - 1.0)
+		assert_equal(world.get_current_age(1), before, "the age waits until completion")
+		world.update_production(1.0)
+		assert_equal(world.get_current_age(1), age, "age %d completes" % age)
+		assert_equal(world._build_option(1, "town_center").get("icon_id"), center_icons[age], "age %d Town Center icon" % age)
+		assert_equal(world.get_resource_amount(1, 6), age - 99, "DAT current-age resource")
+		assert_equal(world.get_resource_amount(1, 30), (age - 99) * 8, "DAT age building-limit counter")
+		for object_id in unlocks[age]:
+			assert_true(world.is_object_available(1, object_id), "age %d unlocks original object %d" % [age, object_id])
+		visible_range += 2.0
+		assert_float(scout.components.vision.range, visible_range, "age %d expands existing Scout sight" % age)
+		var new_scout: Dictionary = world.add_unit(1, "scout", Vector2(4.5, 21.5), false)
+		assert_float(new_scout.components.vision.range, visible_range, "age %d expands new Scout sight" % age)
+		world.update_fog_of_war()
+		assert_equal(world.get_fog_state_at(1, next_visible_cell), 2, "age %d reveals the outer ring of terrain" % age)
+		assert_float(rival.components.vision.range, rival_range, "other players keep their original sight")
+		assert_equal(world.get_current_age(2), 100, "other players remain in their own age")
+		match age:
+			101:
+				assert_equal(structures.house.source_unit_id, 154, "Tool Age replaces Stone Age houses")
+				assert_equal(structures.town_center.presentation_facing, 2, "Tool Age applies the Town Center graphic facet")
+			102:
+				var source_ids := {"dock": 133, "market": 116, "town_center": 71, "barracks": 132, "storage_pit": 105, "stable": 86}
+				for kind in source_ids:
+					assert_equal(structures[kind].source_unit_id, source_ids[kind], "Bronze Age replaces %s" % kind)
+				assert_equal(structures.town_center.presentation_facing, 0, "Bronze Town Center uses the replacement master graphic")
+				var new_center: Dictionary = world.add_building(1350, "town_center", Vector2(30, 15), 1)
+				assert_equal(new_center.presentation_facing, 0, "new Bronze Town Center uses the same graphic")
+				verify_legacy_bronze_center(world, catalog)
+				assert_equal(structures.house.presentation_facing, 1, "Bronze Age applies the house graphic facet")
+			103:
+				for kind in ["temple", "archery_range", "government_center", "dock", "market", "storage_pit", "barracks", "granary", "town_center", "house"]:
+					var facet := 2 if kind in ["town_center", "house"] else 1
+					assert_equal(world.compact_render_projection(structures[kind]).get("presentation_facing"), facet, "Iron Age displays the %s graphic facet" % kind)
+				assert_equal(worker.source_unit_id, 293, "Iron Age updates the existing villager record")
+				var new_worker: Dictionary = world.add_unit(1, "villager", Vector2(5, 15), false)
+				assert_equal(new_worker.source_unit_id, 293, "Iron Age updates new villagers")
+
+
+func verify_legacy_bronze_center(world, catalog) -> void:
+	var checkpoint := Checkpoint.capture(world, GameController.new(world), {}, {})
+	for building in checkpoint.world.buildings:
+		if building.kind == "town_center":
+			building.presentation_facing = 2
+			building.graphic_angle_count = 2
+	for id in [6, 30]:
+		checkpoint.systems.economy_system.resource_stockpiles_by_team[1].erase(id)
+		checkpoint.systems.technology_system.team_states[1].rule_resources[id] = 0.0
+	var restored = configured_world(catalog)
+	assert_true(Checkpoint.restore(checkpoint, restored, GameController.new(restored)), "old Bronze Age checkpoint loads")
+	assert_equal(restored.get_resource_amount(1, 6), 3, "old save restores Bronze Age resource")
+	assert_equal(restored.get_resource_amount(1, 30), 24, "old save restores accumulated age counter")
+	for building in restored.buildings:
+		if building.kind == "town_center":
+			assert_equal(building.presentation_facing, 0, "restored Bronze Town Center uses its correct graphic")
 
 
 func verify_government_center_pipeline(catalog) -> void:
@@ -190,10 +279,10 @@ func verify_government_center_pipeline(catalog) -> void:
 		assert_equal(world.get_resource_amount(1, 3), gold_before - 120, "Nobility reserves original gold cost")
 		world.update_production(70.0)
 	assert_true(world.get_researched_technologies(1).has(34), "Nobility completes after original research time")
-	assert_float(float(cavalry.get("max_hp", 0.0)), 172.5, "Nobility class effect updates existing Cavalry maximum health")
-	assert_float(float(cavalry.get("hp", 0.0)), 86.25, "Nobility preserves existing Cavalry health percentage")
+	assert_float(float(cavalry.get("max_hp", 0.0)), 172.0, "Nobility updates existing Cavalry maximum health")
+	assert_float(float(cavalry.get("hp", 0.0)), 86.0, "Nobility scales and truncates wounded Cavalry health")
 	var future_cavalry: Dictionary = world.add_unit(1, "cavalry", Vector2(30.0, 20.0), false)
-	assert_float(float(future_cavalry.get("max_hp", 0.0)), 172.5, "future Cavalry inherits persistent Nobility class effect")
+	assert_float(float(future_cavalry.get("max_hp", 0.0)), 172.0, "future Cavalry inherits persistent Nobility class effect")
 	var architecture: Variant = world.enqueue_research(int(government["id"]), 1, 37)
 	assert_true(architecture == null, "Roman technology tree rejects disabled Government Center technology 37")
 	assert_equal(world.last_research_failure, "technology_disabled", "disabled Government Center research reports source technology-tree reason")

@@ -376,7 +376,7 @@ func add_building(id: int, kind: String, position: Vector2, team: int = 1, compl
 		"display_graphic_id": int(source.get("graphics", {}).get("idle", -1)),
 		"death_phase": "alive",
 		"death_elapsed": 0.0,
-		"death_duration": world.building_death_animation_duration(source),
+		"death_duration": world.source_death_animation_duration(source),
 		"removed": false,
 		"rally_point": position,
 		"rally_point_set": false,

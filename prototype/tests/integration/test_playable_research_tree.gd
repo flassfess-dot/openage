@@ -119,10 +119,16 @@ func play_tree(catalog, hud, civilization: Dictionary) -> void:
 				for resource in range(4):
 					if balances[resource] - world.get_resource_amount(1, resource) != cost.get(resource, 0):
 						failures.append("%s: incorrect charge for resource %d" % [context, resource])
+				var previous_count: int = world.get_resource_amount(1, 21)
 				world.update_production(float(record.research_time))
 				if not world.technology_system.is_researched(1, id):
 					failures.append("%s: did not finish in DAT time" % context)
 					return
+				# Every player research except Phalanx has a +1 effect on resource 21.
+				var expected_count := previous_count + (0 if id == 73 else 1)
+				world.match_statistics.update_scores(world)
+				if world.get_resource_amount(1, 21) != expected_count or world.match_statistics.teams[1].research != expected_count:
+					failures.append("%s: standings differ from the original technology count" % context)
 				completed[id] = true
 				exercised[id] = true
 				orders += 1

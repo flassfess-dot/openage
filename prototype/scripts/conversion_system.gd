@@ -3,11 +3,11 @@ extends RefCounted
 
 const AnimationController := preload("res://scripts/animation_controller.gd")
 const CombatRules := preload("res://scripts/combat_rules.gd")
+const EntityComponents := preload("res://scripts/entity_components.gd")
 const OrderPipeline := preload("res://scripts/order_pipeline.gd")
 
 const MONOTHEISM_TECHNOLOGY_ID: int = 19
 const BASE_RECHARGE_RATE: float = 2.0
-const RESISTANT_TARGET_MULTIPLIER: float = 0.25
 const MARTYRDOM_RESOURCE_ID: int = 57
 
 var world_ref: WeakRef
@@ -146,15 +146,19 @@ func is_in_range(converter: Dictionary, target: Dictionary) -> bool:
 	return CombatRules.edge_distance(converter, target) <= range_for(converter, target) + 0.0001
 
 
-func resistance_multiplier(converter: Dictionary, target: Dictionary) -> float:
+func resistance_multiplier(_converter: Dictionary, target: Dictionary) -> float:
+	var team := int(target.get("team", 0))
+	# EMPIRESX checks the owner's civilization before the target's class.
+	# The civilization ID is retained when the Full Tech Tree is selected.
+	if int(world.civilization_by_team.get(team, 0)) == 16:
+		return 0.25
 	var resistance: Dictionary = target.get("components", {}).get("conversion_resistance", {})
-	if not resistance.is_empty():
+	var source_id := int(target.get("source_unit_id", -1))
+	if int(resistance.get("source_unit_id", -2)) == source_id:
 		return maxf(0.0, float(resistance.get("chance_multiplier", 1.0))) * maxf(0.0, float(resistance.get("civilization_multiplier", 1.0)))
-	# Old fixtures/saves without the normalized target policy retain their
-	# previous probability until reconstructed through the current bootstrap.
-	if world.entity_has_behavior_tag(target, "chariot") or String(target.get("movement_domain", "land")) == "water" or world.entity_has_behavior_tag(target, "naval"):
-		return float(component(converter).get("resistant_target_multiplier", RESISTANT_TARGET_MULTIPLIER))
-	return 1.0
+	# Pre-parity saves and upgraded units can carry the former class's policy.
+	var source: Dictionary = world.object_record_by_id(source_id, team)
+	return EntityComponents.conversion_class_multiplier(int(source.get("unit_class", -1)), target.get("behavior_tags", []), String(target.get("movement_domain", "land")))
 
 
 func success_chance_for(converter: Dictionary, target: Dictionary) -> float:

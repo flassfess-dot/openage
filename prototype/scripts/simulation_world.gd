@@ -904,17 +904,18 @@ func combat_source_context(entity: Dictionary) -> Dictionary:
 	}
 
 
-func configure_entity_combat_awareness(entity: Dictionary) -> void:
+func configure_entity_combat_awareness(entity: Dictionary, initialize_stance: bool = true) -> void:
 	var previous_combat_enabled := bool(entity.get("combat_enabled", false))
 	var combat: Dictionary = entity.get("components", {}).get("combat", {})
 	var attacks: Array = combat.get("attacks", [])
 	var compatibility_kind := String(entity.get("kind", "")) in ["villager", "clubman", "archer", "enemy_clubman", "enemy_archer", "test_melee"]
 	var conversion_enabled := conversion_system != null and conversion_system.is_converter(entity)
 	var combat_enabled := not attacks.is_empty() or (float(combat.get("attack_period", 0.0)) > 0.0 and not conversion_enabled) or compatibility_kind
-	var configured_stance := String(data_repository.runtime_metadata(String(entity.get("kind", ""))).get("combat_stance", ""))
-	var default_stance := "stand_ground" if entity_is_static(entity) else ("defensive" if entity_is_worker(entity) else ("aggressive" if combat_enabled else "passive"))
 	set_entity_field(entity, "combat_enabled", combat_enabled)
-	set_entity_field(entity, "stance", configured_stance if not configured_stance.is_empty() else default_stance)
+	if initialize_stance:
+		var configured_stance := String(data_repository.runtime_metadata(String(entity.get("kind", ""))).get("combat_stance", ""))
+		var default_stance := "stand_ground" if entity_is_static(entity) else ("defensive" if entity_is_worker(entity) else ("aggressive" if combat_enabled else "passive"))
+		set_entity_field(entity, "stance", configured_stance if not configured_stance.is_empty() else default_stance)
 	_refresh_combat_ranges(entity)
 	if previous_combat_enabled != combat_enabled:
 		mark_combat_roster_dirty()
@@ -1905,8 +1906,8 @@ func death_animation_duration(kind: String) -> float:
 	return death_system.death_animation_duration(kind)
 
 
-func building_death_animation_duration(source: Dictionary) -> float:
-	return death_system.building_death_animation_duration(source)
+func source_death_animation_duration(source: Dictionary, fallback: float = 0.1) -> float:
+	return death_system.source_death_animation_duration(source, fallback)
 
 
 func corpse_animation_duration(source: Dictionary, team: int) -> float:
@@ -2251,10 +2252,6 @@ func _build_option_catalog(team: int) -> Dictionary:
 
 func _build_option_template(team: int, kind: String) -> Dictionary:
 	return build_queries._build_option_template(self, team, kind)
-
-
-func _build_option_icon_id(team: int, base_source_id: int, resolved_source_id: int, source: Dictionary) -> int:
-	return build_queries._build_option_icon_id(self, team, base_source_id, resolved_source_id, source)
 
 
 func _present_build_option(template: Dictionary, team: int) -> Dictionary:
@@ -2935,7 +2932,7 @@ func change_resource_amount(team: int, resource_id: int, delta: int) -> void:
 func apply_technology_commands(team: int, commands: Array, resolve_automatic: bool = true) -> void:
 	attack_animation_spec_cache.clear()
 	var upgraded_entities: Array[Dictionary] = []
-	var upgraded_entity_ids: Dictionary = {}
+	var upgraded_health_ratios: Dictionary = {}
 	var changes_population_cost := false
 	# Task forms overlay the villager's base record. Apply the bundle to the
 	# base, then rebuild the active form from its own DAT record and modifiers.
@@ -2969,11 +2966,11 @@ func apply_technology_commands(team: int, commands: Array, resolve_automatic: bo
 				var target_id := int(command.get("attr_b", -1))
 				for entity in get_all_units_including_embarked() + buildings:
 					if int(entity.get("team", 0)) == team and not bool(entity.get("technology_locked", false)) and entity.get("unit_lineage", []).has(source_id):
-						apply_unit_upgrade_to_entity(entity, target_id, false)
 						var entity_id := int(entity.get("id", -1))
-						if not upgraded_entity_ids.has(entity_id):
-							upgraded_entity_ids[entity_id] = true
+						if not upgraded_health_ratios.has(entity_id):
+							upgraded_health_ratios[entity_id] = clampf(float(entity["hp"]) / maxf(0.001, float(entity["max_hp"])), 0.0, 1.0)
 							upgraded_entities.append(entity)
+						apply_unit_upgrade_to_entity(entity, target_id, false)
 	# An upgrade replaces the source-owned base values. Rebuild every upgraded
 	# entity once after the complete bundle, then apply all persistent modifiers
 	# exactly once so pre-existing and newly produced units remain equivalent.
@@ -2981,7 +2978,10 @@ func apply_technology_commands(team: int, commands: Array, resolve_automatic: bo
 		apply_unit_upgrade_to_entity(entity, int(entity.get("source_unit_id", -1)), false)
 		for persistent_value in technology_system.persistent_entity_effects(team):
 			apply_attribute_effect(entity, persistent_value)
-		configure_entity_combat_awareness(entity)
+		# EMPIRESX 0x4AA210 scales live float HP by the replacement master's
+		# effective maximum, including modifiers already on the new master.
+		set_entity_field(entity, "hp", float(entity["max_hp"]) * float(upgraded_health_ratios[entity["id"]]))
+		configure_entity_combat_awareness(entity, false)
 	for role in active_worker_roles:
 		worker_role_system.apply(role["worker"], role["profile"], role["combat"])
 	if changes_population_cost:
@@ -3108,23 +3108,20 @@ func _mutate_apply_technology_state_to_entity(entity: Dictionary, team: int) -> 
 	if resolved_id >= 0 and resolved_id != source_id:
 		apply_unit_upgrade_to_entity(entity, resolved_id, false)
 	for command_value in technology_system.persistent_entity_effects(team):
-		# Stone Age's source DAT bundle encodes the base Town Center facet as
-		# attribute 17 value 1. The base graphic already represents that facet;
-		# retaining it as an explicit override makes a newly created building look
-		# age-modified. Later ages still apply their declared facet normally.
-		if technology_system.current_age(team) == 100 and int(command_value.get("attr_c", -1)) == 17:
-			continue
 		apply_attribute_effect(entity, command_value)
 	entity.get("components", {}).get("technology", {})["researched_ids"] = technology_system.researched_ids(team)
 	_sync_building_age_presentation(entity)
 
 
 func _sync_building_age_presentation(entity: Dictionary) -> void:
-	# Original age technologies use attribute 17 to select the packed building
-	# facet. apply_attribute_effect owns that value for every civilization and
-	# every affected building; this hook only normalizes restored state.
-	if entity.has("presentation_facing"):
-		set_entity_field(entity, "presentation_facing", maxi(0, int(entity["presentation_facing"])))
+	if not entity.has("production_queue") or entity.get("unit_lineage", []).is_empty():
+		return
+	var source_slot := int(entity["unit_lineage"][0])
+	var researched: Array = entity["components"]["technology"]["researched_ids"]
+	var facet := technology_system.building_graphic_facet(source_slot, researched)
+	if facet >= 0:
+		set_entity_field(entity, "graphic_angle_count", facet)
+		set_entity_field(entity, "presentation_facing", facet)
 
 
 func sync_building_age_presentation(entity: Dictionary) -> void:
@@ -3133,6 +3130,41 @@ func sync_building_age_presentation(entity: Dictionary) -> void:
 
 func apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: int, reapply_persistent_effects: bool = true) -> void:
 	mutate_entity(entity, _mutate_apply_unit_upgrade_to_entity.bind(entity, target_unit_id, reapply_persistent_effects))
+
+
+func restore_upgraded_source_fields(entity: Dictionary) -> void:
+	if entity.get("unit_lineage", []).size() < 2:
+		return
+	var origin_team := int(entity.get("conversion_origin_team", entity.get("team", 0)))
+	var key := String(entity.get("components", {}).get("identity", {}).get("source_key", ""))
+	var source: Dictionary = object_catalog_data.get("objects", {}).get(key, {})
+	if source.is_empty():
+		source = object_record_by_id(int(entity.get("source_unit_id", -1)), origin_team)
+	if not source.is_empty():
+		_sync_upgraded_source_fields(entity, source, origin_team)
+
+
+func _sync_upgraded_source_fields(entity: Dictionary, source: Dictionary, team: int) -> void:
+	if entity.has("corpse_duration"):
+		entity["corpse_duration"] = corpse_animation_duration(source, team)
+	entity["death_duration"] = source_death_animation_duration(source, float(entity.get("death_duration", 0.1)))
+	var components: Dictionary = entity.get("components", {})
+	var selection: Array = source.get("geometry", {}).get("selection", [])
+	if entity.has("selection_height") and selection.size() >= 3:
+		var radius := Vector2(float(selection[0]), float(selection[1]))
+		for footprint: Dictionary in [entity, entity.get("footprint", {}), components.get("footprint", {})]:
+			footprint["selection_radius"] = radius
+			footprint["selection_height"] = float(selection[2])
+	var commands: Array = source.get("commands", [])
+	# A working villager has a separate DAT task form over its base actions.
+	if entity.get("worker_role_profile", {}).is_empty():
+		components.get("worker", {})["commands"] = commands.duplicate(true)
+	var trade: Dictionary = components.get("trade", {})
+	if bool(trade.get("enabled", false)):
+		for task in commands:
+			if int(task["type"]) == 111:
+				trade["source_work_value"] = float(task["work_value1"])
+				break
 
 
 func _mutate_apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: int, reapply_persistent_effects: bool = true) -> void:
@@ -3172,6 +3204,7 @@ func _mutate_apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: in
 		set_entity_field(entity, "attack_damage", CombatRules.primary_attack_damage(attacks, float(entity.get("attack_damage", 0.0))))
 	set_entity_field(entity, "carry_capacity", float(resources.get("capacity", entity.get("carry_capacity", 0.0))))
 	set_entity_field(entity, "corpse_source_id", int(source.get("links", {}).get("dead_unit_id", entity.get("corpse_source_id", -1))))
+	_sync_upgraded_source_fields(entity, source, team)
 	var components: Dictionary = entity.get("components", {})
 	components.get("identity", {})["source_unit_id"] = target_unit_id
 	components.get("identity", {})["source_key"] = String(source.get("key", ""))
@@ -3203,7 +3236,7 @@ func _mutate_apply_unit_upgrade_to_entity(entity: Dictionary, target_unit_id: in
 			apply_attribute_effect(entity, persistent_value)
 	if entity.has("population_released"):
 		reconcile_unit_population_points(entity)
-	configure_entity_combat_awareness(entity)
+	configure_entity_combat_awareness(entity, false)
 
 
 func apply_attribute_effect(entity: Dictionary, command: Dictionary) -> void:
@@ -3227,9 +3260,13 @@ func apply_matched_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 	match attribute_id:
 		0:
 			var old_max := maxf(0.001, float(entity.get("max_hp", 1.0)))
-			var ratio := clampf(float(entity.get("hp", old_max)) / old_max, 0.0, 1.0)
-			set_entity_field(entity, "max_hp", maxf(1.0, apply_effect_operator(old_max, effect_type, value)))
-			set_entity_field(entity, "hp", float(entity["max_hp"]) * ratio)
+			var old_hp := float(entity.get("hp", old_max))
+			var new_max := apply_effect_operator(old_max, effect_type, value)
+			# Genie stores the master's HP as an integer. The live object applies
+			# the change to its own wounded HP before truncating independently.
+			var new_hp := old_hp * value if effect_type in [5, 6] else new_max * old_hp / old_max
+			set_entity_field(entity, "max_hp", maxf(1.0, floorf(new_max)))
+			set_entity_field(entity, "hp", clampf(floorf(new_hp), 0.0, float(entity["max_hp"])))
 		1:
 			var vision: Dictionary = components.get("vision", {})
 			vision["range"] = maxf(0.0, apply_effect_operator(float(vision.get("range", 0.0)), effect_type, value))
@@ -3272,10 +3309,6 @@ func apply_matched_attribute_effect(entity: Dictionary, command: Dictionary) -> 
 		16:
 			set_entity_field(entity, "projectile_id", roundi(apply_effect_operator(float(entity.get("projectile_id", -1)), effect_type, value)))
 			components.get("combat", {})["projectile_id"] = entity["projectile_id"]
-		17:
-			var presentation_facing := roundi(apply_effect_operator(float(entity.get("presentation_facing", 0)), effect_type, value))
-			set_entity_field(entity, "graphic_angle_count", presentation_facing)
-			set_entity_field(entity, "presentation_facing", maxi(0, presentation_facing))
 		19:
 			components.get("combat", {})["ballistics"] = value > 0.0
 		100:
@@ -3291,10 +3324,6 @@ func technology_effect_matches_entity(entity: Dictionary, command: Dictionary) -
 		# graphic through record 293 while retaining the same worker identity.
 		if unit_id == 83 and int(entity.get("source_unit_id", -1)) == 293:
 			return true
-		if int(command.get("attr_c", -1)) == 17:
-			# Age display-facet effects target the original DAT line and must
-			# survive the source-record replacement performed by the same age.
-			return entity.get("unit_lineage", []).has(unit_id)
 		# Genie effects address a concrete current DAT record. Upgrade bundles
 		# commonly contain one command per variant, so matching every historical
 		# lineage ID would stack the same research bonus after an upgrade.
@@ -3309,12 +3338,10 @@ func technology_effect_matches_entity(entity: Dictionary, command: Dictionary) -
 func apply_resource_effect(team: int, command: Dictionary, effect_type: int) -> void:
 	var resource_id := int(command.get("attr_a", -1))
 	var value := float(command.get("attr_d", 0.0))
-	if resource_id == 6:
-		return
 	if resource_id == 4:
 		set_population_cap(team, roundi(apply_effect_operator(float(get_population_cap(team)), effect_type if effect_type == 6 else (0 if int(command.get("attr_b", 0)) == 0 else 4), value)))
 		return
-	if resource_id in [-1, 30]:
+	if resource_id < 0:
 		return
 	var operator := effect_type
 	if effect_type == 1:
@@ -3323,31 +3350,10 @@ func apply_resource_effect(team: int, command: Dictionary, effect_type: int) -> 
 		var previous_stockpile := get_resource_amount(team, resource_id)
 		set_resource_amount(team, resource_id, roundi(apply_effect_operator(float(previous_stockpile), operator, value)))
 		return
-	var previous_value := technology_system.rule_resource_value(team, resource_id)
 	var updated_value := technology_system.apply_rule_resource_effect(team, resource_id, operator, value)
 	# Keep the old integer query facade for existing consumers while rule systems
 	# use the precise DAT value (faith and tribute modifiers are fractional).
 	set_resource_amount(team, resource_id, roundi(updated_value))
-	apply_harvestable_amount_delta(team, resource_id, roundi(updated_value) - roundi(previous_value))
-
-
-func apply_harvestable_amount_delta(team: int, resource_amount_id: int, delta: int) -> void:
-	if delta == 0:
-		return
-	for building in buildings:
-		if int(building.get("team", 0)) != team or int(building.get("resource_amount_id", -1)) != resource_amount_id or String(building.get("state", "complete")) != "complete" or String(building.get("resource_state", "")) == "depleted" or float(building.get("hp", 0.0)) <= 0.0:
-			continue
-		set_entity_field(building, "max_amount", maxi(0, int(building.get("max_amount", 0)) + delta))
-		set_entity_field(building, "amount", clampi(int(building.get("amount", 0)) + delta, 0, int(building["max_amount"])))
-		building.get("components", {}).get("resource_carrier", {})["capacity"] = float(building["max_amount"])
-		update_resource_state(building)
-		_emit_domain_event("harvestable_capacity_changed", {
-			"building_id": int(building.get("id", -1)),
-			"resource_amount_id": resource_amount_id,
-			"delta": delta,
-			"amount": int(building.get("amount", 0)),
-			"maximum": int(building.get("max_amount", 0)),
-		})
 
 
 func apply_effect_operator(current: float, effect_type: int, value: float) -> float:
@@ -3370,7 +3376,7 @@ func modify_combat_class_value(entries: Array, effect_type: int, packed_value: f
 		if int(entry.get("type_id", -1)) == class_id:
 			entry["amount"] = roundi(apply_effect_operator(float(entry.get("amount", 0)), effect_type, float(amount)))
 			return
-	entries.append({"type_id": class_id, "amount": amount})
+	# Genie only modifies attack and armor classes present on the unit record.
 
 
 func get_current_age(team: int) -> int:

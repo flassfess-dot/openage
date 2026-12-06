@@ -8,10 +8,12 @@ const WRITING_TECHNOLOGY_ID := 114
 var catalog: Dictionary = {}
 var team_states: Dictionary = {}
 var revision_by_team: Dictionary = {}
+var building_facets_by_age_mask: Dictionary = {}
 
 
 func configure(object_catalog: Dictionary) -> void:
 	catalog = object_catalog
+	building_facets_by_age_mask.clear()
 	team_states.clear()
 	revision_by_team.clear()
 
@@ -331,6 +333,29 @@ func resolved_unit_id(team: int, source_id: int) -> int:
 		visited[resolved] = true
 		resolved = int(upgrades[resolved])
 	return resolved
+
+
+func building_graphic_facet(source_id: int, researched) -> int:
+	# Only the four age bundles change building facets in RoR. The original
+	# replaces the source slot with the target master, including its current
+	# facet. A later command can address the same source slot again.
+	var mask := 0
+	for i in AGE_TECHNOLOGY_IDS.size():
+		if researched.has(AGE_TECHNOLOGY_IDS[i]):
+			mask |= 1 << i
+	if not building_facets_by_age_mask.has(mask):
+		var facets := {}
+		for i in AGE_TECHNOLOGY_IDS.size():
+			if (mask & (1 << i)) == 0:
+				continue
+			for effect in effect_commands(AGE_TECHNOLOGY_IDS[i]):
+				var slot := int(effect.attr_a)
+				if int(effect.type_id) == 3 and (facets.has(slot) or facets.has(int(effect.attr_b))):
+					facets[slot] = facets.get(int(effect.attr_b), 0)
+				elif int(effect.attr_c) == 17:
+					facets[slot] = roundi(_apply_operator(float(facets.get(slot, 0)), int(effect.type_id), float(effect.attr_d)))
+		building_facets_by_age_mask[mask] = facets
+	return int(building_facets_by_age_mask[mask].get(source_id, -1))
 
 
 func technology_name_id(technology_id: int) -> int:

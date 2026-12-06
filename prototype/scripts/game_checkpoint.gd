@@ -113,6 +113,7 @@ static func capture(world, controller, definition: Dictionary, map: Dictionary, 
 		grid["learned"] = entry["grid"].learned.duplicate() if detached else entry["grid"].learned
 		knowledge[team] = {"grid": grid, "source_revision": entry["source_revision"], "fog_revision": entry.get("fog_revision", -1), "gate_revision": entry.get("gate_revision", -1)}
 	var world_state := _capture_fields(world, WORLD_FIELDS, detached)
+	world_state["military_research_version"] = 1
 	if world.field_service_enabled:
 		world_state["field_service_enabled"] = true
 		var field: Dictionary = world.expedition_field.capture()
@@ -318,6 +319,66 @@ static func validate(data: Dictionary) -> bool:
 	if not data.get("wildlife_homes") is Dictionary: return false
 	return true
 
+static func _restore_legacy_military_research(world, unit: Dictionary) -> void:
+	# Scenario objects and field-service heroes can carry authored attributes.
+	if unit.has("scenario_object_id") or unit.has("service_role") or unit.get("kind") == "gate":
+		return
+	var known: Array = unit.get("components", {}).get("technology", {}).get("researched_ids", [])
+	var source_id := int(unit.get("source_unit_id", -1))
+	var fix_ship := 37 in known and source_id in [250, 277, 360]
+	var saved_max := float(unit.get("max_hp", 0.0))
+	var fix_hp := saved_max != floorf(saved_max) and (34 in known or 112 in known)
+	if not fix_ship and not fix_hp:
+		return
+	var key := String(unit.components.identity.get("source_key", ""))
+	var source: Dictionary = world.object_catalog_data.get("objects", {}).get(key, {})
+	if int(source.get("unit_id", -1)) != source_id:
+		return
+	var origin := int(unit.get("conversion_origin_team", unit.team))
+	var civ: Dictionary = world.civilization_record(origin)
+	if int(source.civilization_id) != int(civ.get("civilization_id", -1)):
+		return
+	var effects: Array = []
+	if not world.full_tech_tree_enabled:
+		effects.append_array(world.object_catalog_data.effect_bundles.get(str(int(civ.tech_tree_id)), {}).get("commands", []))
+	for tech in known:
+		effects.append_array(world.technology_system.effect_commands(int(tech)))
+	var noble := 34 in known and int(source.unit_class) in [12, 35, 36, 23]
+	var architecture := 112 in known and int(source.unit_class) in [3, 27]
+	if fix_hp and (noble or architecture):
+		var legacy_max := float(source.health)
+		var corrected_max := legacy_max
+		for effect in effects:
+			if int(effect.attr_c) != 0 or not world.technology_effect_matches_entity(unit, effect):
+				continue
+			legacy_max = world.apply_effect_operator(legacy_max, int(effect.type_id), float(effect.attr_d))
+			corrected_max = floorf(world.apply_effect_operator(corrected_max, int(effect.type_id), float(effect.attr_d)))
+		if float(unit.max_hp) == legacy_max:
+			unit.max_hp = corrected_max
+			unit.hp = minf(float(unit.hp), corrected_max)
+	if fix_ship:
+		_restore_legacy_ship_attack(world, unit, source, effects)
+
+
+static func _restore_legacy_ship_attack(world, unit: Dictionary, source: Dictionary, effects: Array) -> void:
+	var saved: Array = unit.components.combat.attacks
+	var expected: Array = source.combat.attacks.duplicate(true)
+	if saved.size() != expected.size() + 1:
+		return
+	var last: Dictionary = saved.back()
+	if last.get("type_id") != 3 or last.get("amount") != 1:
+		return
+	for effect in effects:
+		if int(effect.attr_c) == 9 and world.technology_effect_matches_entity(unit, effect):
+			world.modify_combat_class_value(expected, int(effect.type_id), float(effect.attr_d))
+	# An old Alchemy append always follows all genuine weapon classes. Keep
+	# nonstandard weapon lists, even when they happen to end in +1 pierce.
+	for i in expected.size():
+		if saved[i].get("type_id") != expected[i].type_id or saved[i].get("amount") != expected[i].amount:
+			return
+	saved.pop_back()
+
+
 static func restore(data: Dictionary, world, controller) -> bool:
 	if not validate(data) or world.map_size != data["world"]["map_size"]: return false
 	world.resource_component_pool.clear()
@@ -341,22 +402,31 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.projectiles = world.combat_system.projectiles
 	world.resolved_projectiles = world.combat_system.resolved_projectiles
 	for unit in world.get_all_units_including_embarked():
+		world.restore_upgraded_source_fields(unit)
+		if not data["world"].has("military_research_version"):
+			_restore_legacy_military_research(world, unit)
 		world.worker_role_system.restore_mine_yield(unit)
 		world.combat_system.restore_captured_projectile(unit)
 	for building in world.buildings:
+		world.restore_upgraded_source_fields(building)
+		if not data["world"].has("military_research_version"):
+			_restore_legacy_military_research(world, building)
 		world.combat_system.restore_captured_projectile(building)
-	# Older checkpoints did not record the DAT technology-count resource.
+	# Older checkpoints omitted the age, building-limit and research counters.
+	# Only rebuild missing counters, using the original assignment/addition order.
 	for team in world.technology_system.team_states:
-		if world.resource_stockpiles_by_team.get(team, {}).has(21):
+		var stocks: Dictionary = world.resource_stockpiles_by_team.get(team, {})
+		if stocks.has(6) and stocks.has(21) and stocks.has(30):
 			continue
-		var count := 0
+		var counters := {}
 		for technology_id in world.technology_system.researched_ids(team):
 			for effect in world.technology_system.effect_commands(technology_id):
-				if int(effect["type_id"]) == 1 and int(effect["attr_a"]) == 21:
-					count += int(effect["attr_d"])
-		if count > 0:
-			world.technology_system.team_states[team]["rule_resources"][21] = float(count)
-			world.set_resource_amount(team, 21, count)
+				var id := int(effect.attr_a)
+				if int(effect.type_id) == 1 and id in [6, 21, 30] and not stocks.has(id):
+					counters[id] = int(effect.attr_d) + (int(counters.get(id, 0)) if int(effect.attr_b) == 1 else 0)
+		for id in counters:
+			world.technology_system.team_states[team]["rule_resources"][id] = float(counters[id])
+			world.set_resource_amount(team, id, counters[id])
 	world.units_by_id.clear()
 	world.buildings_by_id.clear()
 	world.resource_nodes_by_id.clear()
@@ -384,6 +454,7 @@ static func restore(data: Dictionary, world, controller) -> bool:
 			if entities.has(id): list.append(entities[id])
 	world.production_system.town_centers.clear()
 	for building in world.buildings:
+		world.sync_building_age_presentation(building)
 		world.production_system.track_town_center(building)
 		building["components"]["production"]["queue"] = building["production_queue"]
 		if preload("res://scripts/tower_garrison.gd").is_tower(building):
@@ -501,6 +572,8 @@ static func restore(data: Dictionary, world, controller) -> bool:
 	world.match_statistics.restore(data.get("match_statistics", {}))
 	if not world.match_statistics.initialized:
 		world.match_statistics.begin(world, controller.tick_index, controller.tick_index > 0)
-	elif world.player_registry.all_teams().any(func(team): return not world.match_statistics.teams.get(team, {}).has("score")):
+	elif world.player_registry.all_teams().any(func(team):
+		var row: Dictionary = world.match_statistics.teams.get(team, {})
+		return not row.has("score") or row.get("research", 0) != world.get_resource_amount(team, 21)):
 		world.match_statistics.update_scores(world)
 	return true

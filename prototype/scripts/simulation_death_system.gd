@@ -21,9 +21,11 @@ func death_animation_duration(kind: String) -> float:
 	return maxf(0.05, float(spec.get("frames_per_angle", 1)) * float(spec.get("frame_rate", 0.1)))
 
 
-func building_death_animation_duration(source: Dictionary) -> float:
+func source_death_animation_duration(source: Dictionary, fallback: float = 0.1) -> float:
 	var graphic_id := int(source.get("graphics", {}).get("death", -1))
 	var graphic: Dictionary = world.graphics_catalog_data.get("graphics", {}).get(str(graphic_id), {})
+	if graphic.is_empty():
+		return fallback
 	return maxf(0.05, float(graphic.get("frames_per_angle", 1)) * float(graphic.get("frame_rate", 0.1)))
 
 

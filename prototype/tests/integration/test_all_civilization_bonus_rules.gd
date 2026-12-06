@@ -200,8 +200,9 @@ func expected_attribute_value(before: float, command: Dictionary, source: Dictio
 		var class_id := packed_class_id(command)
 		var has_class := entries.any(func(entry): return int(entry.get("type_id", -1)) == class_id)
 		if not has_class:
-			return packed_amount(command)
-	return apply_operator(before, int(command.get("type_id", -1)), float(command.get("attr_d", 0.0)) if attribute_id not in [8, 9] else packed_amount(command))
+			return before
+	var result := apply_operator(before, int(command.get("type_id", -1)), float(command.get("attr_d", 0.0)) if attribute_id not in [8, 9] else packed_amount(command))
+	return floorf(result) if attribute_id == 0 else result
 
 
 func command_matches_source(command: Dictionary, source: Dictionary) -> bool:
@@ -224,8 +225,7 @@ func packed_class_id(command: Dictionary) -> int:
 
 
 func packed_amount(command: Dictionary) -> float:
-	var amount := roundi(float(command.get("attr_d", 0.0))) & 0xff
-	return float(amount - 256 if amount >= 128 else amount)
+	return float(roundi(float(command.get("attr_d", 0.0))) & 0xff)
 
 
 func class_amount(entries: Array, class_id: int) -> float:

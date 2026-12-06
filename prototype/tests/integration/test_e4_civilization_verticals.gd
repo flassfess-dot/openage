@@ -116,6 +116,8 @@ func verify_signature_bonus(world, specification: Dictionary, context: String) -
 		expected += float(bonus.get("value", 0.0))
 	elif String(bonus.get("operator", "")) == "set":
 		expected = float(bonus.get("value", source_value))
+	if field == "max_hp":
+		expected = floorf(expected)
 	assert_near(float(entity.get(field, 0.0)), expected, 0.0001, "%s signature bonus is active in runtime" % context)
 
 

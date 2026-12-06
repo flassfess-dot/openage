@@ -105,7 +105,7 @@ func _build_option_template(world, team: int, kind: String) -> Dictionary:
 	return {
 		"kind": kind,
 		"source_unit_id": resolved_source_id,
-		"icon_id": world._build_option_icon_id(team, base_source_id, resolved_source_id, source),
+		"icon_id": _build_option_icon_id(world, team, base_source_id, source),
 		"button_id": int(interface.get("button_id", -1)),
 		"cost": cost,
 		"duration": float(source.get("production", {}).get("creation_time", world.unit_stats(kind).get("creation_time", 0.0))),
@@ -115,21 +115,12 @@ func _build_option_template(world, team: int, kind: String) -> Dictionary:
 	}
 
 
-func _build_option_icon_id(world, team: int, base_source_id: int, resolved_source_id: int, source: Dictionary) -> int:
-	var icon_id = int(source.get("interface", {}).get("icon_id", -1))
-	if icon_id < 0 or world.technology_system.current_age(team) == 100:
+func _build_option_icon_id(world, team: int, base_source_id: int, source: Dictionary) -> int:
+	var icon_id := int(source.get("interface", {}).get("icon_id", -1))
+	if icon_id < 0:
 		return icon_id
-	# Use the same DAT attribute-17 effects as a newly created building. This
-	# also handles ages that only change the facet, without replacing its ID.
-	var preview = {"team": team, "source_unit_id": resolved_source_id,
-		"unit_lineage": [base_source_id, resolved_source_id], "components": {}}
-	for effect in world.technology_system.persistent_entity_effects(team):
-		if int(effect.get("attr_c", -1)) == 17 and world.technology_effect_matches_entity(preview, effect):
-			var raw_type = int(effect.get("type_id", -1))
-			var operator = raw_type % 10 if raw_type >= 10 and raw_type < 30 else raw_type
-			if operator in [0, 4, 5]:
-				preview["presentation_facing"] = maxi(0, roundi(world.apply_effect_operator(float(preview.get("presentation_facing", 0)), operator, float(effect.get("attr_d", 0.0)))))
-	return icon_id + maxi(0, int(preview.get("presentation_facing", 0)))
+	var facet: int = world.technology_system.building_graphic_facet(base_source_id, world.get_researched_technologies(team))
+	return icon_id + maxi(0, facet)
 
 
 func _present_build_option(world, template: Dictionary, team: int) -> Dictionary:

@@ -68,7 +68,7 @@ func consume(world, event_type: String, payload: Dictionary, tick: int) -> void:
 			if String(payload.get("ownership_reason", "")) == "conversion": _team(new_team)["converted"] += 1
 			if new_team > 0: _team(new_team)["peak_population"] = maxi(int(_team(new_team)["peak_population"]), int(payload.get("new_population", world.get_population(new_team))))
 		"research_complete":
-			_team(team)["research"] += 1
+			_team(team)["research"] = world.get_resource_amount(team, 21)
 			var technology := int(payload.get("technology_id", -1))
 			if technology in [101, 102, 103]: _marker(tick, team, "age", technology)
 		"player_resigned", "player_defeated", "match_completed":
@@ -108,6 +108,9 @@ func update_scores(world) -> void:
 	var metrics := {}
 	for team in world.player_registry.all_teams():
 		var row := _team(team)
+		# RoR awards technology points from the DAT research counter. Phalanx
+		# completes without incrementing it, and late starts can already have points.
+		row["research"] = world.get_resource_amount(team, 21)
 		metrics[team] = {"workers": 0, "military": 0, "temples": 0,
 			"explored": world.get_fog_of_war().personally_explored_by_player.get(team, {}).size(),
 			"converted": row["converted"], "research": row["research"]}

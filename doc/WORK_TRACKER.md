@@ -644,7 +644,7 @@ eset_game().
 - Market 84 открывается hidden connector 94 после Tool Age 101 и Granary completion technology 10; завершение Market выдаёт technology 26 и открывает Farm 50. Bronze Age 102 обновляет существующий Market до римского source 116/graphic 871.
 - Farm 50 строится обычной BuildCommand за 64 wood с учётом исходной римской скидки, имеет 50 HP, 30 секунд строительства и после завершения получает персональный авторитетный запас 250 food.
 - Проходимый interior approach и один зарезервированный рабочий слот позволяют Farmer 259 находиться внутри поля без наложения нескольких работников. Builder автоматически переходит в Farmer и выполняет gather/carry/Town Center-or-Granary/resume через общий worker-role pipeline.
-- Domestication 81 и Plow 31 проходят обычную очередь Market и увеличивают существующие/будущие поля до 400 food. Irrigation 80 корректно остаётся `technology_disabled` для Romans.
+- Domestication 81 и Plow 31 проходят обычную очередь Market и увеличивают запас при следующем посеве до 400 food. Irrigation 80 корректно остаётся `technology_disabled` для Romans.
 - Истощённое поле остаётся зданием с source graphic 148 и пересеивается обычной BuildCommand за полную стоимость; отмена возвращает depleted state и ресурсы. Автоматического пересева нет.
 - Смена владельца и уничтожение освобождают прежних фермеров; чужой gather отклоняется. AI видит только собственные доступные поля через presentation snapshot; canonical state не дублирует Farm в коллекции loose resources.
 - Контекстный резолвер теперь надёжно распознаёт авторитетные unit/resource/foundation/building dictionaries даже без необязательной UI-метки `entity_type`, поэтому правый клик на поле работает по фактическому состоянию.

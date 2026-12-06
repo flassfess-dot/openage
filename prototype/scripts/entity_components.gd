@@ -27,6 +27,17 @@ static func is_worker(entity: Dictionary) -> bool:
 	return entity.get("behavior_tags", []).is_empty() and String(entity.get("kind", "")) == "villager"
 
 
+static func conversion_class_multiplier(unit_class: int, behavior_tags: Array, movement_domain: String) -> float:
+	match unit_class:
+		23, 35: return 0.125
+		2, 18, 20, 21, 22: return 0.5
+		-1:
+			# Some lightweight scenarios only supply the prototype archetype.
+			if "chariot" in behavior_tags: return 0.125
+			if "priest" in behavior_tags or "naval" in behavior_tags or movement_domain == "water": return 0.5
+	return 1.0
+
+
 static func for_unit(entity_id: int, team: int, civilization_id: int, kind: String, position: Vector2, elevation: float, stats: Dictionary, source: Dictionary, footprint: Dictionary, facing: int) -> Dictionary:
 	var combat_source: Dictionary = source.get("combat", {})
 	var resource_source: Dictionary = source.get("resources", {})
@@ -57,7 +68,7 @@ static func for_unit(entity_id: int, team: int, civilization_id: int, kind: Stri
 	var conversion_runtime: Dictionary = stats.get("runtime", {}).get("conversion", {})
 	var resistance_runtime: Dictionary = stats.get("runtime", {}).get("conversion_resistance", {})
 	var resistance_class := "chariot" if "chariot" in behavior_tags else "ship" if movement_domain == "water" or "naval" in behavior_tags else "ordinary"
-	var legacy_resistance := 1.0 if resistance_class == "ordinary" else float(conversion_runtime.get("resistant_target_multiplier", 0.25))
+	var class_multiplier := conversion_class_multiplier(unit_class, behavior_tags, movement_domain)
 	var healing_runtime: Dictionary = stats.get("runtime", {}).get("healing", {})
 	var cargo_runtime: Dictionary = stats.get("runtime", {}).get("cargo", {})
 	var trade_runtime: Dictionary = stats.get("runtime", {}).get("trade", {})
@@ -153,8 +164,9 @@ static func for_unit(entity_id: int, team: int, civilization_id: int, kind: Stri
 			"active": false,
 		},
 		"conversion_resistance": {
+			"source_unit_id": int(source.get("unit_id", stats.get("unit_id", -1))),
 			"class": String(resistance_runtime.get("class", resistance_class)),
-			"chance_multiplier": clampf(float(resistance_runtime.get("chance_multiplier", legacy_resistance)), 0.0, 1.0),
+			"chance_multiplier": clampf(float(resistance_runtime.get("chance_multiplier", class_multiplier)), 0.0, 1.0),
 			"civilization_multiplier": maxf(0.0, float(resistance_runtime.get("civilization_multiplier", 1.0))),
 		},
 		"healing": {

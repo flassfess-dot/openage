@@ -286,12 +286,6 @@ func _mutate_apply_combat_source(worker: Dictionary, source: Dictionary) -> void
 		var attribute := int(command.get("attr_c", -1))
 		if attribute not in [8, 9, 10, 11, 12, 15, 16] or not _effect_matches_source(command, source, int(source["unit_id"])):
 			continue
-		# The hunting spear has no wall/tower attack; Siegecraft offsets the
-		# -150 class on the villager's ordinary combat form.
-		if attribute == 9:
-			var attack_class := int(command["attr_d"]) >> 8
-			if not attacks.any(func(attack): return int(attack["type_id"]) == attack_class):
-				continue
 		world.apply_matched_attribute_effect(worker, command)
 	if bool(worker.get("combat_enabled", false)) != previous_combat_enabled and world != null:
 		world.mark_combat_roster_dirty()

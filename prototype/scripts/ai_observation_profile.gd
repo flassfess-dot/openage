@@ -218,7 +218,7 @@ static func decorate_options(world, options: Dictionary, team: int, units: Array
 			var value := float(effect.get("attr_d", 0.0))
 			match int(effect.get("attr_c", -1)):
 				0:
-					data["max_hp"] = maxf(1.0, world.apply_effect_operator(float(data["max_hp"]), operator, value))
+					data["max_hp"] = maxf(1.0, floorf(world.apply_effect_operator(float(data["max_hp"]), operator, value)))
 				5:
 					data["speed"] = maxf(0.0, world.apply_effect_operator(float(data["speed"]), operator, value))
 				8:
