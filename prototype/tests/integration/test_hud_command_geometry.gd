@@ -78,6 +78,7 @@ func _initialize() -> void:
 							continue
 						reached[index] = true
 						check(button.size == Vector2(50, 50), context + ": command size remains 50px")
+						check(button.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER and button.get_theme_constant("icon_max_width") == 46, context + ": the icon fills the centered cell interior")
 						check(reserved.encloses(button.get_rect()), context + ": command fits its reserved grid")
 						check(button.icon != null, context + ": native building or cancel-cross artwork loads")
 						check(not production.intersects(button.get_rect()), context + ": progress cannot overlap a command")

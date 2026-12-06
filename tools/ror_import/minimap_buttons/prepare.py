@@ -1,9 +1,9 @@
 """Bake the five button states from three transparent illustrations at HUD resolution."""
 
-from math import ceil, hypot, sin
+from math import ceil, hypot
 from pathlib import Path
 
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageEnhance, ImageOps
 
 
 HERE = Path(__file__).resolve().parent
@@ -19,7 +19,7 @@ def blend(shade, light, t):
 
 
 def setting(state):
-    """An outer bronze lip, an inset bevel and a dark face lit from upper left."""
+    """An outer bronze lip and inset bevel around the black icon face."""
     side = SIZE * SCALE
     image = Image.new("RGBA", (side, side))
     pixels = image.load()
@@ -31,6 +31,9 @@ def setting(state):
             radius = hypot(dx, dy)
             if radius > 15.7:
                 continue
+            if radius <= 11.95:
+                pixels[x, y] = (0, 0, 0, 255)
+                continue
             light = 0.5 - (0.59 * dx + 0.8 * dy) / (2 * max(radius, 0.01))
             if radius > 15.03:
                 rgb = (28, 23, 17)
@@ -38,12 +41,8 @@ def setting(state):
                 rgb = blend((60, 49, 38), (197, 181, 146), light)
             elif radius > 12.8:
                 rgb = (194, 170, 120) if down else (54, 47, 37)
-            elif radius > 11.95:
-                rgb = blend((42, 38, 32), (142, 127, 99), 1 - light)
             else:
-                field = (1 - radius / 17) * 0.54 + light * 0.20
-                grain = 0.035 * sin(x * 1.79 + y * 0.83) * sin(y * 0.61)
-                rgb = blend((24, 25, 24), (86, 70, 44) if down else (65, 63, 53), field + grain)
+                rgb = blend((42, 38, 32), (142, 127, 99), 1 - light)
             if hover:
                 rgb = blend(rgb, (255, 237, 196), 0.14)
             pixels[x, y] = (*rgb, 255)
@@ -76,12 +75,9 @@ def main():
         for col, emblem in enumerate(emblems):
             frame = base.copy()
             origin = ((frame.width - emblem.width) // 2 + shift, (frame.height - emblem.height) // 2 + shift)
-            shadow = Image.new("RGBA", emblem.size, (12, 9, 5))
-            shadow.putalpha(emblem.getchannel("A").filter(ImageFilter.MaxFilter(3)))
-            frame.alpha_composite(shadow, (origin[0] + 1, origin[1] + 2))
             frame.alpha_composite(emblem, origin)
             if state == "disabled":
-                muted = ImageOps.colorize(ImageOps.grayscale(frame), "#181816", "#998d77")
+                muted = ImageOps.colorize(ImageOps.grayscale(frame), "#000000", "#998d77")
                 muted.putalpha(frame.getchannel("A"))
                 frame = muted
             frame = frame.resize((SIZE, SIZE), Image.Resampling.LANCZOS)

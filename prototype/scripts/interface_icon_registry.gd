@@ -117,6 +117,13 @@ func texture(icon_kind: String, icon_id: int, team: int = 1) -> Texture2D:
 	var loaded: Texture2D = load("res://assets/generated/%s" % file_name)
 	if player_palette != null:
 		loaded = player_palette.texture_for(record, loaded, player)
+	# These Granary frames contain a stray strip to the right of the 50×50 image.
+	if loaded != null and icon_id == 12 and icon_kind in ["building_3", "building_4"] and loaded.get_width() > 50:
+		var icon := AtlasTexture.new()
+		icon.atlas = loaded
+		icon.region = Rect2(0, 0, 50, 50)
+		icon.filter_clip = true
+		loaded = icon
 	if loaded != null:
 		texture_cache[cache_key] = loaded
 	return loaded

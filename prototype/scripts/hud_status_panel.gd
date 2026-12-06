@@ -383,6 +383,9 @@ func _draw() -> void:
 			draw_rect(track, Color(0.039, 0.055, 0.027, 0.4))
 			var blocked := String(active.get("status", "")).begins_with("blocked_")
 			draw_rect(Rect2(track.position, Vector2(track.size.x * clampf(float(active.get("progress", 0)), 0, 1), 6)), Color("d7a443") if blocked else Color("57af33"))
+	for icon in [portrait, job_icon]:
+		if icon.visible and icon.texture != null:
+			draw_rect(icon.get_rect(), Color.BLACK)
 	for index in range(visible_global_count):
 		var entry: Dictionary = global_entries[index]
 		var track := Rect2(global_buttons[index].position + Vector2(2, 44), Vector2(40, 4))
@@ -428,6 +431,7 @@ func make_button(icon_width: int) -> Button:
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.expand_icon = true
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_constant_override("icon_max_width", icon_width)
 	button.add_theme_font_override("font", Typography.body_font())
 	button.add_theme_font_size_override("font_size", 14)
@@ -449,7 +453,7 @@ func make_button(icon_width: int) -> Button:
 
 
 func style_button(button: Button) -> void:
-	var texture: Texture2D = skin.square_command_backplate(style_index)
+	var texture: Texture2D = skin.command_icon_backplate(style_index)
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var backplate := StyleBoxTexture.new()
 		backplate.texture = texture

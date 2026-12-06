@@ -17,6 +17,7 @@ func _initialize() -> void:
 	catalog.load()
 	var hud = Hud.new()
 	hud.configure(catalog.runtime_catalog_data, catalog.localization, catalog.object_catalog_data)
+	check_research_steps(catalog, hud)
 	for civilization in catalog.object_catalog_data.civilizations:
 		if int(civilization.civilization_id) > 0:
 			play_tree(catalog, hud, civilization)
@@ -27,6 +28,48 @@ func _initialize() -> void:
 	if failures.is_empty():
 		print("Completed %d research orders across 16 civilization trees (%d distinct researches)" % [orders, exercised.size()])
 	quit(0 if failures.is_empty() else 1)
+
+
+func check_research_steps(catalog, hud) -> void:
+	var world := World.new(Vector2i(32, 32))
+	world.set_gamespec(catalog.gamespec_data)
+	world.set_object_catalog(catalog.object_catalog_data)
+	world.set_runtime_catalog(catalog.runtime_catalog_data)
+	world.set_team_civilization(1, 13)
+	var storage := world.add_building(800, "storage_pit", Vector2(8, 8), 1)
+	var controller := Controller.new(world)
+	for resource in range(4):
+		world.set_resource_amount(1, resource, 0)
+	check_weapon_step(world, hud, storage, 46, "missing_prerequisites")
+	world.grant_technology(1, 101)
+	check_weapon_step(world, hud, storage, 46, "insufficient_resources")
+	for resource in range(4):
+		world.set_resource_amount(1, resource, 100000)
+	check_weapon_step(world, hud, storage, 46, "")
+	controller.enqueue_command(Commands.ResearchCommand.new(controller.tick_index, [int(storage.id)], "46"))
+	controller.process_commands()
+	check_weapon_step(world, hud, storage, 46, "already_researching")
+	world.update_production(world.technology_system.research_time(1, 46))
+	check_weapon_step(world, hud, storage, 51, "missing_prerequisites")
+	world.grant_technology(1, 102)
+	check_weapon_step(world, hud, storage, 51, "")
+	controller.enqueue_command(Commands.ResearchCommand.new(controller.tick_index, [int(storage.id)], "51"))
+	controller.process_commands()
+	world.update_production(world.technology_system.research_time(1, 51))
+	check_weapon_step(world, hud, storage, 52, "missing_prerequisites")
+	world.grant_technology(1, 103)
+	check_weapon_step(world, hud, storage, 52, "")
+	world.shutdown_derived_state()
+
+
+func check_weapon_step(world, hud, storage: Dictionary, expected_id: int, expected_reason: String) -> void:
+	var selection: Array[int] = [int(storage.id)]
+	var snapshot := Snapshot.with_queries(world, 0, 1, {"include_navigation": false, "include_build_sites": false})
+	var model: Dictionary = hud.build(snapshot, selection, "RECTANGLE", "ru")
+	var steps: Array = model.commands.filter(func(command):
+		return command.get("type") == "research" and int(command.get("technology_id", -1)) in [46, 51, 52])
+	if steps.size() != 1 or int(steps[0].technology_id) != expected_id or steps[0].reason != expected_reason or bool(steps[0].enabled) != expected_reason.is_empty():
+		failures.append("Weapon research HUD expected only %d with reason %s, got %s" % [expected_id, expected_reason, steps])
 
 
 # Potential reachability after every available building and research is complete.

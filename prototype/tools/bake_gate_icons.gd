@@ -12,14 +12,11 @@ const SAMPLE_SCALE := 2
 
 class Thumbnail extends Node2D:
 	var parts: Array = []
-	var terrain: Array = []
 	var scale_factor := 0.46
 	var origin := Vector2(32, 32)
 
 	func _draw() -> void:
-		for tile in terrain:
-			# Keep the shape of the leaves and the owner-coloured pier legible at HUD scale.
-			draw_texture_rect(tile.texture, tile.rect, false, Color(0.78, 0.73, 0.66))
+		draw_rect(Rect2(Vector2.ZERO, Vector2.ONE * ICON_SIZE), Color.BLACK)
 		for part in parts:
 			if part.has("gate_polygon"):
 				draw_set_transform(origin, 0, Vector2.ONE * scale_factor)
@@ -72,12 +69,6 @@ func run() -> void:
 			center /= leaf.size()
 			# Center the opening, retaining the close, cropped masonry at the edges.
 			canvas.origin = Vector2(24, 29) - (center + Vector2(15, 8)) * canvas.scale_factor
-			canvas.terrain.clear()
-			for y in range(-6, 7):
-				for x in range(-6, 7):
-					var texture: Texture2D = catalog.terrain_all_textures["sand"][posmod(x * 3 + y * 5, 8)]
-					var point := Vector2(25, 31) + Presentation.project(Vector2(x, y)) * canvas.scale_factor - Vector2(32, 16) * canvas.scale_factor
-					canvas.terrain.append({"texture": texture, "rect": Rect2(point, Vector2(65, 33) * canvas.scale_factor)})
 			canvas.queue_redraw()
 			await process_frame
 			await RenderingServer.frame_post_draw

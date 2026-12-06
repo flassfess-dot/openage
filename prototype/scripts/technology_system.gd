@@ -2,6 +2,8 @@ class_name RoRTechnologySystem
 extends RefCounted
 
 const AGE_TECHNOLOGY_IDS: Array[int] = [100, 101, 102, 103]
+
+enum PrerequisiteMode { COMPLETED, NEXT_STEP, REACHABLE }
 const TRIBUTE_TAX_RESOURCE_ID := 46
 const WRITING_TECHNOLOGY_ID := 114
 
@@ -119,7 +121,14 @@ func prerequisites_met(team: int, technology_id: int) -> bool:
 
 func direct_prerequisites_met(team: int, technology_id: int) -> bool:
 	var record := technology(technology_id)
-	return not record.is_empty() and _requirements_met(team, record, {}, false)
+	return not record.is_empty() and _requirements_met(team, record, {})
+
+
+func research_predecessors_met(team: int, technology_id: int) -> bool:
+	# A missing age or building can lock the next icon. A preceding research
+	# must finish before the HUD shows the step that depends on it.
+	var record := technology(technology_id)
+	return not record.is_empty() and _requirements_met(team, record, {}, PrerequisiteMode.NEXT_STEP)
 
 
 func can_research(team: int, technology_id: int, research_location_id: int = -1) -> String:
@@ -135,8 +144,8 @@ func can_research(team: int, technology_id: int, research_location_id: int = -1)
 	var expected_location := int(record.get("research_location_id", -1))
 	if research_location_id >= 0 and expected_location >= 0 and research_location_id != expected_location:
 		return "wrong_research_location"
-	if not _requirements_met(team, record, {}, false):
-		if is_player_research(record) and not _requirements_met(team, record, {}, true):
+	if not _requirements_met(team, record, {}):
+		if is_player_research(record) and not _requirements_met(team, record, {}, PrerequisiteMode.REACHABLE):
 			return "technology_disabled"
 		return "missing_prerequisites"
 	return ""
@@ -361,7 +370,7 @@ func technology_name_id(technology_id: int) -> int:
 	return int(technology(technology_id).get("language", {}).get("name_id", 0))
 
 
-func _requirement_satisfied(team: int, technology_id: int, visiting: Dictionary, allow_future: bool = false) -> bool:
+func _requirement_satisfied(team: int, technology_id: int, visiting: Dictionary, mode: PrerequisiteMode = PrerequisiteMode.COMPLETED) -> bool:
 	if is_researched(team, technology_id):
 		return true
 	if visiting.has(technology_id) or is_technology_disabled(team, technology_id):
@@ -371,22 +380,24 @@ func _requirement_satisfied(team: int, technology_id: int, visiting: Dictionary,
 	# can be inferred. A building's completion technology must actually fire.
 	if record.is_empty():
 		return false
-	if not allow_future and (int(record.get("technology_type", -1)) != 0 or int(record.get("effect_bundle_id", -1)) >= 0):
+	if mode == PrerequisiteMode.COMPLETED and (int(record.get("technology_type", -1)) != 0 or int(record.get("effect_bundle_id", -1)) >= 0):
+		return false
+	if mode == PrerequisiteMode.NEXT_STEP and technology_id not in AGE_TECHNOLOGY_IDS and is_player_research(record):
 		return false
 	visiting[technology_id] = true
-	var met := _requirements_met(team, record, visiting, allow_future)
+	var met := _requirements_met(team, record, visiting, mode)
 	visiting.erase(technology_id)
 	return met
 
 
-func _requirements_met(team: int, record: Dictionary, visiting: Dictionary, allow_future: bool) -> bool:
+func _requirements_met(team: int, record: Dictionary, visiting: Dictionary, mode: PrerequisiteMode = PrerequisiteMode.COMPLETED) -> bool:
 	var required_count := maxi(0, int(record.get("required_technology_count", 0)))
 	if required_count == 0:
 		return true
 	var satisfied := 0
 	for value in record.get("required_technology_ids", []):
 		var child_id := int(value)
-		if child_id >= 0 and _requirement_satisfied(team, child_id, visiting, allow_future):
+		if child_id >= 0 and _requirement_satisfied(team, child_id, visiting, mode):
 			satisfied += 1
 			if satisfied >= required_count:
 				return true

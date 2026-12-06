@@ -303,7 +303,9 @@ func research_options(building_id: int, team: int, include_locked: bool = false)
 		var rule_reason: String = _research_option_details(team, technology_id, int(record.get("research_location_id", -1)))["reason"]
 		if rule_reason in ["already_researched", "technology_disabled"]:
 			continue
-		if not include_locked and rule_reason in ["already_researching", "missing_prerequisites"]:
+		if rule_reason == "already_researching" and not include_locked:
+			continue
+		if rule_reason == "missing_prerequisites" and (not include_locked or not world.technology_system.research_predecessors_met(team, technology_id)):
 			continue
 		result.append(_research_availability(building, team, technology_id))
 	return result

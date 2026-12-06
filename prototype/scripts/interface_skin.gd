@@ -43,12 +43,14 @@ const SOURCE_CANDIDATES := {
 var records_by_key: Dictionary = {}
 var inventory_by_key: Dictionary = {}
 var texture_cache: Dictionary = {}
+var command_backplates: Dictionary = {}
 
 
 func configure(asset_records: Array, inventory: Dictionary, indexed_frame_records: Dictionary = {}) -> void:
 	records_by_key.clear()
 	inventory_by_key.clear()
 	texture_cache.clear()
+	command_backplates.clear()
 	for record_value in inventory.get("records", []):
 		var record: Dictionary = record_value
 		inventory_by_key[_source_key(String(record.get("source", "")), int(record.get("id", -1)))] = record
@@ -180,6 +182,23 @@ func square_command_backplate(style_index: int) -> Texture2D:
 	var candidate := source_candidate(int(STYLE_SQUARE_CONTROL_IDS[clampi(style_index, 0, 4)]))
 	var frames: Array = candidate.get("frames", [])
 	return frames[0] if not frames.is_empty() else null
+
+
+func command_icon_backplate(style_index: int) -> Texture2D:
+	var style := clampi(style_index, 0, 4)
+	if command_backplates.has(style):
+		return command_backplates[style]
+	var source := square_command_backplate(style)
+	if source == null:
+		return null
+	var frame := source.get_image()
+	if frame.is_compressed() and frame.decompress() != OK:
+		return source
+	var inset := Vector2i.ONE * 2
+	frame.fill_rect(Rect2i(inset, frame.get_size() - 2 * inset), Color.BLACK)
+	var backplate := ImageTexture.create_from_image(frame)
+	command_backplates[style] = backplate
+	return backplate
 
 
 func command_arrow_frames(style_index: int) -> Array:

@@ -221,8 +221,7 @@ func configure_interface_skin(skin, style_index: int = 0) -> void:
 	interface_skin = skin
 	interface_style_index = clampi(style_index, 0, 4)
 	status_panel.configure(icon_registry, skin, interface_style_index)
-	var backplate: Texture2D = interface_skin.square_command_backplate(interface_style_index)
-	command_styles = source_command_styles(backplate)
+	command_styles = source_command_styles(interface_skin.command_icon_backplate(interface_style_index))
 	for button_value in formation_buttons.values() + train_buttons + [previous_commands_button, next_commands_button]:
 		apply_source_command_theme(button_value)
 
@@ -452,10 +451,7 @@ func layout_controls() -> void:
 		set_bottom_rect(button, Rect2(local_rect.position + Vector2(column, row) * (cell_size + Vector2.ONE * InterfaceLayout.COMMAND_GAP), cell_size))
 		var index := train_buttons.find(button)
 		if index >= 0:
-			# Portraits retain their existing scale; task glyphs fill the cell.
-			var icon_kind := String(active_train_commands[index].get("icon_kind", "")) if index < active_train_commands.size() else ""
-			var padding := 2 * COMMAND_INSET if COMMAND_ICON_FILTERS.has(icon_kind) else 14
-			button.add_theme_constant_override("icon_max_width", maxi(8, int(cell_size.x) - padding))
+			button.add_theme_constant_override("icon_max_width", maxi(8, int(cell_size.x) - 2 * COMMAND_INSET))
 			var badge := hotkey_badges[index]
 			badge.visible = cell_size.x >= MIN_HOTKEY_CELL and not badge.text.is_empty()
 			badge.position = Vector2(3, 3 if queue_badges[index].visible else cell_size.y - badge.get_combined_minimum_size().y - 3)
@@ -484,6 +480,7 @@ func set_bottom_rect(control: Control, rectangle: Rect2) -> void:
 	control.offset_bottom = -bottom_height + rectangle.end.y
 
 func apply_button_theme(button: Button) -> void:
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.add_theme_font_override("font", Typography.body_font())
 	button.add_theme_font_size_override("font_size", 12)
 	button.add_theme_constant_override("icon_max_width", int(InterfaceLayout.COMMAND_CELL_SIZE) - 2 * COMMAND_INSET)
@@ -491,10 +488,10 @@ func apply_button_theme(button: Button) -> void:
 	button.add_theme_color_override("font_hover_color", Color("ffffff"))
 	button.add_theme_color_override("font_pressed_color", Color("fff5c9"))
 	button.add_theme_color_override("font_disabled_color", Color("8c826d"))
-	button.add_theme_stylebox_override("normal", make_style(Color("725b37"), Color("d7bd7c")))
-	button.add_theme_stylebox_override("hover", make_style(Color("8a7044"), Color("f1d890")))
-	button.add_theme_stylebox_override("pressed", make_style(Color("9b7c42"), Color("fff1bd")))
-	button.add_theme_stylebox_override("disabled", make_style(Color("443b2d"), Color("746850")))
+	button.add_theme_stylebox_override("normal", make_style(Color.BLACK, Color("d7bd7c")))
+	button.add_theme_stylebox_override("hover", make_style(Color.BLACK, Color("f1d890")))
+	button.add_theme_stylebox_override("pressed", make_style(Color.BLACK, Color("fff1bd")))
+	button.add_theme_stylebox_override("disabled", make_style(Color.BLACK, Color("746850")))
 	if button is CommandButton:
 		button.add_theme_color_override("icon_disabled_color", Color(0.8, 0.76, 0.7, 0.62))
 
