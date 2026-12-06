@@ -63,10 +63,14 @@ func consume(events: Array, entity_resolver: Callable, presentation_state_resolv
 	return results
 
 
-func _binding(event_type: String, _payload: Dictionary) -> Dictionary:
+func _binding(event_type: String, payload: Dictionary) -> Dictionary:
+	# Some projectiles reuse the flight sprite at impact. Its sound belongs to
+	# the flying object and is not a separate hit effect.
+	if event_type == "projectile_impact" and payload.get("flight_graphic_id", -1) == payload.get("impact_effect_graphic_id", -1):
+		return {}
 	return {
 		"death": {"entity_field": "entity_id", "mode": "animation", "name": "death", "spatial": true},
-		"attack": {"entity_field": "attacker_id", "mode": "animation", "name": "attack", "spatial": true},
+		"attack": {"entity_field": "attacker_id", "mode": "animation", "name": payload.get("attack_state", "attack"), "spatial": true},
 		"conversion_chant": {"entity_field": "converter_id", "mode": "animation", "name": "convert", "spatial": true},
 		"healing_started": {"entity_field": "healer_id", "mode": "animation", "name": "heal", "spatial": true},
 		"resource_gathered": {"entity_field": "worker_id", "mode": "animation", "name": "current"},

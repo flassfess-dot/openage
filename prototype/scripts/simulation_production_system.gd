@@ -279,7 +279,7 @@ func research_availability(building_id: int, team: int, technology_id: int) -> D
 	return _research_availability(world.find_building(building_id), team, technology_id)
 
 
-func research_options(building_id: int, team: int) -> Array:
+func research_options(building_id: int, team: int, include_locked: bool = false) -> Array:
 	var building: Variant = world.find_building(building_id)
 	if building == null:
 		return []
@@ -288,13 +288,17 @@ func research_options(building_id: int, team: int) -> Array:
 	var result: Array = []
 	for id_value in ids:
 		var technology_id := int(id_value)
+		if include_locked and technology_id in world.technology_system.AGE_TECHNOLOGY_IDS and technology_id != world.get_current_age(team) + 1:
+			continue
 		var record: Dictionary = world.technology_system.technology(technology_id)
 		if not lineage.has(int(record.get("research_location_id", -1))):
 			continue
 		if int(record.get("language", {}).get("name_id", 0)) <= 0 or float(record.get("research_time", 0.0)) <= 0.0:
 			continue
 		var rule_reason: String = _research_option_details(team, technology_id, int(record.get("research_location_id", -1)))["reason"]
-		if rule_reason in ["already_researched", "already_researching", "technology_disabled", "missing_prerequisites"]:
+		if rule_reason in ["already_researched", "technology_disabled"]:
+			continue
+		if not include_locked and rule_reason in ["already_researching", "missing_prerequisites"]:
 			continue
 		result.append(_research_availability(building, team, technology_id))
 	return result

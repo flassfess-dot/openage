@@ -155,14 +155,38 @@ func _initialize() -> void:
 	var hidden_building := presentation_entity(hidden_snapshot.get("buildings", []), int(barracks["id"]))
 	var hidden_options: Dictionary = hidden_building.get("command_options", {})
 	hidden_options.get("train", []).append({"kind": "locked_test_unit", "accepted": false, "reason": "unit_unavailable"})
-	hidden_options.get("train", []).append({"kind": "swordsman", "accepted": true, "reason": ""})
-	hidden_options.get("train", []).append({"kind": "scout", "accepted": true, "reason": ""})
-	hidden_options.get("research", []).append({"technology_id": 9999, "accepted": false, "reason": "missing_prerequisites"})
+	hidden_options.get("train", []).append({"kind": "swordsman", "button_id": 2, "accepted": true, "reason": ""})
+	hidden_options.get("train", []).append({"kind": "scout", "button_id": 1, "accepted": true, "reason": ""})
 	model = view_model.build(hidden_snapshot, [int(barracks["id"])], "RECTANGLE", "ru")
 	assert_true(first_command(model["commands"], "train", "locked_test_unit").is_empty(), "technology-locked units are absent instead of translucent")
-	assert_true(first_command(model["commands"], "research", "9999").is_empty(), "prerequisite-locked research is absent instead of translucent")
+	var locked_research := first_command(model["commands"], "research", "63")
+	assert_true(not locked_research.is_empty() and not locked_research.get("enabled", true) and locked_research.get("reason") == "missing_prerequisites", "Barracks displays the locked Axeman upgrade")
 	assert_equal(first_command(model["commands"], "train", "swordsman").get("hotkey"), "Z", "Swordsman source shortcut is exposed on its real command")
 	assert_equal(first_command(model["commands"], "train", "scout").get("hotkey"), "T", "Scout source shortcut is exposed on its real command")
+
+	var center: Dictionary = world.add_building(600, "town_center", Vector2(17, 5), 1)
+	world.set_resource_amount(1, 0, 0)
+	for age in range(100, 104):
+		if age > 100: world.grant_technology(1, age)
+		model = view_model.build(SimulationSnapshot.with_queries(world, 20 + age, 1), [int(center["id"])], "RECTANGLE", "ru")
+		for candidate in range(101, 104):
+			var age_button := first_command(model["commands"], "research", str(candidate))
+			assert_equal(not age_button.is_empty(), candidate == age + 1, "age %d displays only its next advance" % age)
+			if candidate == age + 1:
+				assert_true(not age_button.get("enabled", true), "locked or unaffordable age advance stays inactive")
+
+	var producer_id := 700
+	for kind in ["town_center", "barracks", "archery_range", "stable", "academy", "siege_workshop", "temple", "dock"]:
+		var producer: Dictionary = world.add_building(producer_id, kind, Vector2(5, 5), 1)
+		model = view_model.build(SimulationSnapshot.with_queries(world, 130, 1), [producer.id], "RECTANGLE", "ru")
+		var keys := {}
+		for command in model.commands:
+			if command.type != "train": continue
+			var shortcut := String(command.hotkey)
+			assert_true(not shortcut.is_empty() and not keys.has(shortcut), "%s has its own training shortcut in %s" % [command.id, kind])
+			keys[shortcut] = true
+		assert_true(keys.size() >= (3 if kind == "dock" else 1), "%s shows its available unit lines" % kind)
+		producer_id += 1
 
 	if failures.is_empty():
 		print("I10-001 HUD view model tests passed")

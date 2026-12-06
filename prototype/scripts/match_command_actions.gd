@@ -2,6 +2,7 @@ extends RefCounted
 
 # Scene access is scoped to each call; this owner never retains the scene.
 const Coordinates := preload("res://scripts/coordinates.gd")
+const Footprint := preload("res://scripts/footprint.gd")
 const GameController := preload("res://scripts/game_controller.gd")
 const RoRCommands = preload("res://scripts/commands.gd")
 const RenderWorld := preload("res://scripts/render_world.gd")
@@ -83,7 +84,7 @@ func handle_input_action(game, action: Dictionary) -> void:
 		"train":
 			game.request_primary_train_command()
 		"train_shortcut":
-			game.request_train_shortcut(String(action.get("archetype", "")))
+			game.request_train_shortcut(String(action.get("hotkey", "")))
 		"toggle_status_indicators":
 			game.compact_status_visible = not game.compact_status_visible
 			game.queue_redraw()
@@ -560,19 +561,17 @@ func request_primary_train_command(game) -> void:
 	game.message_time = 2.0
 
 
-func request_train_shortcut(game, unit_kind: String) -> void:
+func request_train_shortcut(game, hotkey: String) -> void:
 	for command_value in game.hud_model.get("commands", []):
 		var command: Dictionary = command_value
-		if String(command.get("type", "")) != "train" or String(command.get("id", "")) != unit_kind:
+		if String(command.get("type", "")) != "train" or command.get("hotkey", "") != hotkey:
 			continue
 		if bool(command.get("enabled", false)):
-			game.train_unit_from_hud(unit_kind, int(command.get("building_id", -1)))
+			game.train_unit_from_hud(String(command["id"]), int(command["building_id"]))
 		else:
 			game.game_message = HUDControls.reason_text(String(command.get("reason", "")))
 			game.message_time = 2.0
 		return
-	game.game_message = "Выберите здание для обучения: %s" % unit_kind
-	game.message_time = 2.0
 
 
 func begin_build_placement(game, building_kind: String) -> void:
@@ -587,6 +586,16 @@ func begin_build_placement(game, building_kind: String) -> void:
 	game.message_time = 4.0
 
 
+func foundation_target(game, screen_position: Vector2) -> Vector2:
+	var position: Vector2 = game.screen_to_world(screen_position)
+	# Walls and gates use integer anchors for their connected masonry.
+	if pending_build_kind in ["wall", "gate"]:
+		return Coordinates.clamp_world(position.round(), game.map_size)
+	var stats: Dictionary = game.simulation_world.building_placement_stats(pending_build_kind)
+	var half: Vector2 = Footprint.building(stats, Vector2.ZERO)["obstruction_half_size"]
+	return ((position - half).round() + half).clamp(half, Vector2(game.map_size) - half)
+
+
 func commit_build_placement(game, screen_position: Vector2, queue_order: bool = false, start_screen_position: Vector2 = Vector2.INF) -> void:
 	game.join_simulation_owner()
 	if pending_build_kind.is_empty() or game.simulation_world == null or game.battle_over:
@@ -598,10 +607,10 @@ func commit_build_placement(game, screen_position: Vector2, queue_order: bool = 
 		game.game_message = "Для строительства нужен рабочий"
 		game.message_time = 2.0
 		return
-	var target = Coordinates.clamp_world(game.screen_to_world(screen_position).round(), game.map_size)
+	var target := foundation_target(game, screen_position)
 	var kind = pending_build_kind
 	if kind == "wall":
-		var start = Coordinates.clamp_world(game.screen_to_world(start_screen_position).round(), game.map_size) if start_screen_position != Vector2.INF else target
+		var start := foundation_target(game, start_screen_position) if start_screen_position != Vector2.INF else target
 		var cells = WallPlacement.cells(Vector2i(start), Vector2i(target))
 		if not queue_order:
 			pending_build_kind = ""

@@ -1729,6 +1729,11 @@ Vector2 RoRPathKernel::walkable_alternative(int32_t unit_id, const Vector2 &desi
     if (desired.length_squared() <= 0.000001) {
         return Vector2();
     }
+    // Avoidance can steer into a bank even when the route itself is clear.
+    // The caller still sweeps this velocity against the neighboring hulls.
+    if (position_walkable(position + desired * delta, radius)) {
+        return desired;
+    }
     const double positive_angles[4] = {PI / 4.0, -PI / 4.0, PI / 2.0, -PI / 2.0};
     const double negative_angles[4] = {-PI / 4.0, PI / 4.0, -PI / 2.0, PI / 2.0};
     const double *angles = unit_id % 2 == 0 ? negative_angles : positive_angles;

@@ -10,6 +10,7 @@ function Get-RoRGeneratedInputFiles {
     "terrain-catalog.json",
     "localization-catalog.json",
     "sound-catalog.json",
+    "hunter_throw.wav",
     "scenario-catalog.json",
     "interface-source-inventory.json",
     "interface_panel_0.png",

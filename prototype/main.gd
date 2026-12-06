@@ -2924,8 +2924,8 @@ func request_primary_train_command() -> void:
 	command_actions.request_primary_train_command(self)
 
 
-func request_train_shortcut(unit_kind: String) -> void:
-	command_actions.request_train_shortcut(self, unit_kind)
+func request_train_shortcut(hotkey: String) -> void:
+	command_actions.request_train_shortcut(self, hotkey)
 
 
 func begin_build_placement(building_kind: String) -> void:
@@ -3629,9 +3629,9 @@ func draw_build_placement_preview() -> void:
 	if pending_build_kind.is_empty() or simulation_world == null or not is_world_interaction_area(input_adapter.pointer_position):
 		return
 	join_simulation_owner()
-	var center := Coordinates.clamp_world(screen_to_world(input_adapter.pointer_position).round(), map_size)
+	var center: Vector2 = command_actions.foundation_target(self, input_adapter.pointer_position)
 	if pending_build_kind == "wall":
-		var start := Coordinates.clamp_world(screen_to_world(input_adapter.pointer.anchor).round(), map_size) if input_adapter.pointer.is_selecting() else center
+		var start: Vector2 = command_actions.foundation_target(self, input_adapter.pointer.anchor) if input_adapter.pointer.is_selecting() else center
 		var key := WallPlacement.preview_key(simulation_world, local_player_team, start, center)
 		if key != wall_placement_preview_key:
 			wall_placement_preview_key = key
@@ -3653,7 +3653,7 @@ func draw_build_placement_preview() -> void:
 
 func draw_foundation_preview_at(kind: String, center: Vector2, wall_entry: Dictionary = {}, draw_sprite: bool = true) -> void:
 	join_simulation_owner()
-	var key := "%s:%d:%d:%d:%d" % [kind, roundi(center.x), roundi(center.y), game_controller.tick_index, simulation_world.navigation_grid.revision]
+	var key := "%s:%s:%d:%d:%d" % [kind, center, pending_gate_axis, game_controller.tick_index, simulation_world.navigation_grid.revision]
 	if wall_entry.is_empty() and key != placement_preview_key:
 		placement_preview_key = key
 		placement_preview_valid = simulation_world.can_place_foundation(local_player_team, kind, center, {"gate_axis": pending_gate_axis})
@@ -3670,9 +3670,16 @@ func draw_foundation_preview_at(kind: String, center: Vector2, wall_entry: Dicti
 		ghost["footprint"] = footprint
 	var valid := bool(wall_entry.get("valid", placement_preview_valid))
 	var color := Color(0.45, 0.95, 0.5, 0.75) if valid else Color(1.0, 0.3, 0.25, 0.75)
-	var points := building_selection_outline(ghost)
-	draw_colored_polygon(points, Color(color.r, color.g, color.b, 0.16))
-	draw_polyline(points, color, maxf(1.0, view_zoom), true)
+	for cell: Vector2i in footprint["occupied_cells"]:
+		var tile_color := Color("ffaf46") if simulation_world.navigation_grid.is_slope(cell) else color
+		var points := PackedVector2Array()
+		for corner in [Vector2i.ZERO, Vector2i.RIGHT, Vector2i.ONE, Vector2i.DOWN]:
+			points.append(world_to_screen(Vector2(cell + Vector2i(corner))))
+		# A steep face can project edge-on. Its outline still identifies the tile.
+		if not Geometry2D.triangulate_polygon(points).is_empty():
+			draw_colored_polygon(points, Color(tile_color, 0.18))
+		points.append(points[0])
+		draw_polyline(points, tile_color, maxf(1.0, view_zoom), true)
 	if not draw_sprite:
 		return
 	var frame_info := resource_catalog.building_frame_info(ghost, 0.0)

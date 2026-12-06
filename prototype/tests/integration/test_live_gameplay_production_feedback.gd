@@ -29,6 +29,7 @@ func _initialize() -> void:
 		game.free()
 		finish("Live gameplay fixture")
 		return
+	verify_training_hotkey(game)
 	var producer: Dictionary = {}
 	var technology := -1
 	for building in game.simulation_world.get_buildings():
@@ -66,6 +67,24 @@ func _initialize() -> void:
 		check(game.command_marker_presentation.snapshot().is_empty(), "quiet queue commands suppress accidental positional markers")
 	game.free()
 	finish("Live gameplay production feedback")
+
+func verify_training_hotkey(game) -> void:
+	var center: Dictionary = game.simulation_world.get_buildings().filter(func(building): return building.team == 1 and building.kind == "town_center").front()
+	game.simulation_world.set_resource_amount(1, 0, 1000)
+	var ids: Array[int] = [center.id]
+	game.player_control_state.replace_or_add(ids, false)
+	game.sync_world_state()
+	game.refresh_hud_model()
+	var key := InputEventKey.new()
+	key.keycode = KEY_T
+	key.pressed = true
+	game._unhandled_input(key)
+	advance_tick(game)
+	check(center.production_queue.any(func(order): return order.get("kind") == "villager"), "T at the selected Town Center actually queues a Villager")
+	if not center.production_queue.is_empty():
+		game.cancel_production_from_hud(center.id, center.production_queue.size() - 1)
+		advance_tick(game)
+
 
 func verify_notices(game) -> void:
 	var viewport: SubViewport = game.get_viewport()

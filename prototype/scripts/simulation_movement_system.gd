@@ -440,6 +440,16 @@ func _advance_move_arrival(unit: Dictionary, delta: float, simulation_world) -> 
 		simulation_world.set_entity_field(unit, "facing", arrival_facing)
 	var path: Array = unit.get("path", [])
 	var next_index := int(unit.get("path_index", 0)) + 1
+	if unit.has("water_passing") and unit["target"] == unit["water_passing"]["berth"]:
+		var passing: Dictionary = unit["water_passing"]
+		var other: Variant = simulation_world.find_unit(int(passing["peer"]))
+		passing["wait"] -= delta
+		if other != null and not other["path"].is_empty() and float(passing["wait"]) > 0.0:
+			var offset := Vector2(other["pos"]) - Vector2(unit["pos"])
+			var heading := Vector2(other["pos"]).direction_to(other["destination"])
+			if heading.dot(passing["peer_heading"]) > 0.25 and offset.dot(passing["peer_heading"]) < float(passing["separation"]):
+				return false
+		unit.erase("water_passing")
 	if unit.has("formation_traffic_prefix") and next_index >= int(unit["formation_traffic_prefix"]):
 		unit.erase("formation_traffic_prefix")
 	if next_index < path.size():
@@ -611,7 +621,8 @@ func _advance_motion_body(unit: Dictionary, delta: float, planner, simulation_wo
 	var recovery_started := Time.get_ticks_usec() if probe != null else 0
 	if probe != null: probe.observe_microseconds("simulation.movement.commit", recovery_started - movement_phase_started)
 	var stop_tick := StuckRecovery.STOP_TICK
-	if String(unit["task"]) == "gather" and int(unit["stuck_ticks"]) >= StuckRecovery.STOP_TICK - 1:
+	var independent_boat: bool = unit["movement_domain"] == "water" and int(unit["formation_group_id"]) < 0
+	if (String(unit["task"]) == "gather" or independent_boat) and int(unit["stuck_ticks"]) >= StuckRecovery.STOP_TICK - 1:
 		# Harvesting takes longer than the ordinary 1.5-second stall window.
 		# Give traffic at a shared resource/drop site time to clear, retaining
 		# the same bounded local/global replans and a terminal deadlock limit.
@@ -719,7 +730,8 @@ func _recover_route(unit: Dictionary, planner, global_repath: bool) -> void:
 
 
 func _try_work_traffic_detour(unit: Dictionary, planner) -> bool:
-	if String(unit["task"]) != "gather" and not (int(unit["formation_group_id"]) >= 0 and String(unit["task"]) in ["move", "attack_move"] and Vector2(unit["pos"]).distance_squared_to(unit["destination"]) < 64.0): return false
+	var independent_boat: bool = unit["movement_domain"] == "water" and int(unit["formation_group_id"]) < 0 and unit["task"] in ["move", "gather"]
+	if not independent_boat and String(unit["task"]) != "gather" and not (int(unit["formation_group_id"]) >= 0 and String(unit["task"]) in ["move", "attack_move"] and Vector2(unit["pos"]).distance_squared_to(unit["destination"]) < 64.0): return false
 	var simulation_world = world
 	var origin := Vector2(unit["pos"])
 	var destination := Vector2(unit["destination"])
@@ -728,6 +740,8 @@ func _try_work_traffic_detour(unit: Dictionary, planner) -> bool:
 	var restriction := int(unit["terrain_restriction"])
 	var neighbors: Array = simulation_world.query_units_near(origin, maxf(4.0, radius * 6.0)).filter(func(other): return int(other["id"]) != int(unit["id"]) and String(other.get("movement_domain", "land")) == domain and float(other.get("hp", 0.0)) > 0.0)
 	if neighbors.is_empty(): return false
+	if independent_boat and _try_water_passing_place(unit, planner, neighbors):
+		return true
 	var yielding:=false
 	if String(unit["task"])=="gather":
 		var own_returning:=String(unit.get("gather_stage",""))=="returning"
@@ -735,7 +749,7 @@ func _try_work_traffic_detour(unit: Dictionary, planner) -> bool:
 			if int(other.get("team",0))!=int(unit["team"]) or String(other.get("task",""))!="gather" or String(other.get("gather_stage",""))=="harvesting" or other.get("path",[]).is_empty(): continue
 			var other_returning:=String(other.get("gather_stage",""))=="returning"
 			if (other_returning and not own_returning) or (other_returning==own_returning and int(unit["id"])>int(other["id"])): yielding=true; break
-	if String(unit["task"])=="gather" and _try_local_work_route(unit,planner,neighbors): return true
+	if (String(unit["task"]) == "gather" or independent_boat) and _try_local_work_route(unit, planner, neighbors): return true
 	var tail_obstacles: Array=neighbors
 	if yielding:
 		# A carrier/older worker has right of way. The first retreat/side step
@@ -800,6 +814,84 @@ func _try_work_traffic_detour(unit: Dictionary, planner) -> bool:
 			work_traffic_counters[prefix + "_routes"] = int(work_traffic_counters.get(prefix + "_routes", 0)) + 1
 			return true
 	return false
+
+
+func _try_water_passing_place(unit: Dictionary, planner, neighbors: Array) -> bool:
+	var origin := Vector2(unit["pos"])
+	var destination := Vector2(unit["destination"])
+	var forward := origin.direction_to(destination)
+	var peer: Dictionary = {}
+	var nearest := INF
+	for other in neighbors:
+		if other["team"] != unit["team"] or other["task"] not in ["move", "gather"] or other["path"].is_empty():
+			continue
+		if unit["task"] != "gather" and other["task"] != "gather":
+			continue
+		var offset := Vector2(other["pos"]) - origin
+		if not _boat_should_yield(unit, other, forward, offset, planner):
+			continue
+		var distance := offset.length_squared()
+		if distance < nearest or (distance == nearest and int(other["id"]) < int(peer["id"])):
+			nearest = distance
+			peer = other
+	if peer.is_empty():
+		return false
+	# Back out of a single-file channel far enough to let the other hull pass.
+	# Both legs use the existing water planner and the original order stays active.
+	var radius := float(unit["footprint_radius"])
+	var separation := radius + float(peer["footprint_radius"]) + 0.25
+	var peer_heading := Vector2(peer["pos"]).direction_to(peer["destination"])
+	var lateral := Vector2(-peer_heading.y, peer_heading.x) * (separation + 0.75)
+	var restriction := int(unit["terrain_restriction"])
+	for retreat in [0.0, 1.5, 3.0, 4.5, 6.0]:
+		for side in [1.0, -1.0]:
+			var berth: Vector2 = origin - forward * retreat + lateral * side
+			if not planner.grid.is_position_walkable_for(berth, radius, "water", restriction):
+				continue
+			var route := _local_traffic_path(unit, planner, neighbors, berth)
+			if route.is_empty():
+				continue
+			var tail: Array[Vector2] = planner.find_path(berth, destination, "water", restriction, radius)
+			if tail.is_empty() or tail.back().distance_squared_to(destination) > 0.0144:
+				continue
+			route.append_array(tail)
+			var prepared: Dictionary = world.navigation_service.register_resolved_path(int(unit["id"]), origin, destination, route, "water", restriction, "water_passing", radius)
+			if assign_unit_destination(unit, destination, false, false, prepared):
+				unit["water_passing"] = {"berth": berth, "peer": peer["id"], "peer_heading": peer_heading, "separation": separation + 0.5, "wait": 8.0}
+				StuckRecovery.reset(unit)
+				return true
+	return false
+
+
+func _boat_should_yield(unit: Dictionary, other: Dictionary, forward: Vector2, offset: Vector2, planner) -> bool:
+	var other_heading := Vector2(other["pos"]).direction_to(other["destination"])
+	# Traffic from behind is already clear unless it is merging into our lane.
+	var same_direction := forward.dot(other_heading) > 0.5
+	if not same_direction and forward.dot(offset.normalized()) < 0.25:
+		return false
+	if unit["task"] != other["task"]:
+		return other["task"] == "move"
+	if same_direction:
+		var lead := offset.dot((forward + other_heading).normalized())
+		if absf(lead) > 0.25: return lead > 0.0
+	else:
+		# At the mouth of a channel, the boat already in open water can
+		# step aside without sending the other boat back through the channel.
+		var sideways := offset.orthogonal().normalized() * (float(unit["footprint_radius"]) + float(other["footprint_radius"]) + 0.75)
+		var can_yield := _has_water_clearance(unit, sideways, planner)
+		var peer_can_yield := _has_water_clearance(other, sideways, planner)
+		if can_yield != peer_can_yield: return can_yield
+	var returning: bool = unit.get("gather_stage") == "returning"
+	var other_returning: bool = other.get("gather_stage") == "returning"
+	if returning != other_returning: return other_returning
+	return int(unit["id"]) > int(other["id"])
+
+
+func _has_water_clearance(boat: Dictionary, sideways: Vector2, planner) -> bool:
+	var origin := Vector2(boat["pos"])
+	var radius := float(boat["footprint_radius"])
+	var restriction := int(boat["terrain_restriction"])
+	return planner.is_segment_walkable(origin, origin + sideways, radius, "water", restriction) or planner.is_segment_walkable(origin, origin - sideways, radius, "water", restriction)
 
 
 # The selector is pure with respect to the world. Both implementations return
@@ -1228,6 +1320,7 @@ func assign_command_attack_move(selected: Array, target: Vector2) -> bool:
 
 
 func assign_unit_destination(unit: Dictionary, destination: Vector2, reserve_destination: bool = true, prevalidated_direct: bool = false, prepared_result: Dictionary = {}) -> bool:
+	unit.erase("water_passing")
 	unit.erase("formation_traffic_prefix")
 	unit.erase("formation_recovery_grid")
 	unit.erase("formation_recovery_blockers")
@@ -1309,6 +1402,7 @@ func assign_unit_destination(unit: Dictionary, destination: Vector2, reserve_des
 
 
 func assign_unit_waypoints(unit: Dictionary, waypoints: Array[Vector2], destination: Vector2, prevalidated_direct: bool = false, open_envelope: Dictionary = {}) -> bool:
+	unit.erase("water_passing")
 	unit.erase("formation_traffic_prefix")
 	unit.erase("formation_recovery_grid")
 	unit.erase("formation_recovery_blockers")
@@ -1412,6 +1506,7 @@ func ensure_navigation_destination(unit: Dictionary, destination: Vector2) -> vo
 
 
 func stop_unit_motion(unit: Dictionary, reset_progress: bool = true) -> void:
+	unit.erase("water_passing")
 	world.open_movement_envelopes_by_id.erase(int(unit["id"]))
 	release_unit_destination(unit)
 	world.set_entity_field(unit, "path", [])

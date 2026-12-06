@@ -6,6 +6,7 @@ const GameController := preload("res://scripts/game_controller.gd")
 const ResourceCatalog := preload("res://scripts/resource_catalog.gd")
 const SimulationWorld := preload("res://scripts/simulation_world.gd")
 const WallPlacement := preload("res://scripts/wall_placement.gd")
+const PlacementScene := preload("res://tests/fixtures/wall_placement_main_adapter.gd")
 
 var failures: Array[String] = []
 
@@ -18,6 +19,7 @@ func _initialize() -> void:
 	check_farm_footprint_and_queued_build(catalog)
 	check_building_selection_envelopes_do_not_overlap(catalog)
 	check_storage_pit_on_forest_floor(catalog)
+	check_plateau_edge(catalog)
 	check_repeated_houses(catalog)
 	check_wall_line_pipeline(catalog)
 	if failures.is_empty():
@@ -141,6 +143,44 @@ func check_repeated_houses(catalog) -> void:
 		if world.get_buildings().filter(func(building): return String(building.get("kind", "")) == "house" and String(building.get("state", "")) == "complete").size() == 3:
 			break
 	check(world.get_buildings().filter(func(building): return String(building.get("kind", "")) == "house" and String(building.get("state", "")) == "complete").size() == 3, "Repeated house queue completes its last foundation: worker=%s houses=%s" % [str(worker.get("task", "")), str(world.get_buildings().filter(func(building): return String(building.get("kind", "")) == "house").map(func(building): return [building.get("state", ""), building.get("construction_progress", 0.0)]))])
+
+
+func check_plateau_edge(catalog) -> void:
+	var world = configured_world(catalog)
+	var levels: Array[int] = []
+	var terrain: Array[int] = []
+	terrain.resize(40 * 40)
+	terrain.fill(0)
+	for y in range(41):
+		for x in range(41):
+			levels.append(1 if x >= 20 else 0)
+	world.configure_map_data({"terrain_ids": terrain, "vertex_levels": levels})
+	world.set_resource_amount(1, 1, 1000)
+	var worker: Dictionary = world.add_unit(1, "villager", Vector2(19, 15), false)
+	world.add_unit(2, "clubman", Vector2(36, 36), false)
+	world.update_fog_of_war()
+	var scene := PlacementScene.new()
+	scene.simulation_world = world
+	scene.game_controller = GameController.new(world)
+	scene.map_size = world.map_size
+	scene.fixture_workers = [worker]
+	for x in [17.8, 20.8]:
+		var cursor := Vector2(x, 15.3)
+		scene.pending_build_kind = "barracks"
+		scene.input_adapter.pointer_position = cursor
+		scene.draw_build_placement_preview()
+		var center: Vector2 = scene.fixture_preview_outlines.back().position
+		check(center == cursor.floor() + Vector2(0.5, 0.5), "three-tile preview is centered on the terrain lattice")
+		var valid: bool = world.can_place_foundation(1, "barracks", center)
+		check(valid == (x < 20.0), "flat approach fits and the footprint crossing the plateau edge is rejected")
+		scene.commit_build_placement(cursor)
+		var command = scene.game_controller.command_queue.back()
+		check(command.target == center, "click submits exactly the previewed center")
+		scene.game_controller.tick_index += 1
+		scene.game_controller.process_commands()
+		var result: Dictionary = scene.game_controller.get_command_result(command.sequence_id)
+		check(result.get("accepted") == valid, "foundation placement agrees with the preview on the slope boundary")
+	scene.free()
 
 
 func check_wall_line_pipeline(catalog) -> void:

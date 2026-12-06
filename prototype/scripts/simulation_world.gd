@@ -2846,8 +2846,8 @@ func get_unit_production_availability(building_id: int, team: int, kind: String)
 	return production_system.unit_availability(building_id, team, kind)
 
 
-func get_research_options(building_id: int, team: int) -> Array:
-	return production_system.research_options(building_id, team)
+func get_research_options(building_id: int, team: int, include_locked: bool = false) -> Array:
+	return production_system.research_options(building_id, team, include_locked)
 
 
 func get_research_availability(building_id: int, team: int, technology_id: int) -> Dictionary:

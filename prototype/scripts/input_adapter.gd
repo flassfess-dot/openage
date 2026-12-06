@@ -1,6 +1,8 @@
 class_name RoRInputAdapter
 
 const PointerController := preload("res://scripts/pointer_controller.gd")
+# Production buttons keep their original slots when a unit upgrades.
+const TRAIN_HOTKEYS := ["T", "Z", "Y", "K", "L", "N"]
 
 var pointer := PointerController.new()
 var pointer_position := Vector2.ZERO
@@ -60,6 +62,11 @@ func translate(event: InputEvent, in_world_area: bool = true) -> Array[Dictionar
 		if group_number > 0:
 			actions.append({"type": "control_group", "number": group_number, "assign": event.ctrl_pressed, "additive": event.shift_pressed})
 			return actions
+		var key: Key = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		var letter := OS.get_keycode_string(key)
+		if not event.ctrl_pressed and not event.alt_pressed and not event.meta_pressed and letter in TRAIN_HOTKEYS:
+			actions.append({"type": "train_shortcut", "hotkey": letter})
+			return actions
 		match event.keycode:
 			KEY_Q: actions.append({"type": "attack_move_mode"})
 			KEY_G: actions.append({"type": "attack_ground_mode"})
@@ -73,8 +80,6 @@ func translate(event: InputEvent, in_world_area: bool = true) -> Array[Dictionar
 			KEY_F9: actions.append({"type": "set_formation", "formation": "FLANK" if event.shift_pressed else "STAGGERED"})
 			KEY_F10: actions.append({"type": "open_calibration"} if event.ctrl_pressed else {"type": "open_game_menu"})
 			KEY_F1: actions.append({"type": "open_help"})
-			KEY_Z: actions.append({"type": "train_shortcut", "archetype": "swordsman"})
-			KEY_T: actions.append({"type": "train_shortcut", "archetype": "scout"})
 			KEY_F11: actions.append({"type": "toggle_status_indicators"})
 			KEY_HOME: actions.append({"type": "next_sound_cue"})
 			KEY_M: actions.append({"type": "toggle_audio"})

@@ -89,8 +89,13 @@ func test_keyboard_actions() -> void:
 	assert_equal(adapter.translate(key_event(KEY_X))[0], {"type": "stop"}, "X maps to the replayable stop intent")
 	assert_equal(adapter.translate(key_event(KEY_H))[0], {"type": "hold"}, "H maps to hold-position intent")
 	assert_equal(adapter.translate(key_event(KEY_V))[0], {"type": "cycle_stance"}, "V cycles the selected stance")
-	assert_equal(adapter.translate(key_event(KEY_Z))[0], {"type": "train_shortcut", "archetype": "swordsman"}, "Z selects the Swordsman production command")
-	assert_equal(adapter.translate(key_event(KEY_T))[0], {"type": "train_shortcut", "archetype": "scout"}, "T selects Scout rather than the old debug Clubman command")
+	for key in [KEY_T, KEY_Z, KEY_Y, KEY_K, KEY_L, KEY_N]:
+		assert_equal(adapter.translate(key_event(key))[0], {"type": "train_shortcut", "hotkey": OS.get_keycode_string(key)}, "training keys address the selected building")
+	var localized := key_event(KEY_UNKNOWN)
+	localized.physical_keycode = KEY_T
+	assert_equal(adapter.translate(localized)[0].get("hotkey"), "T", "training uses the same physical key on another layout")
+	localized.ctrl_pressed = true
+	assert_true(adapter.translate(localized).is_empty(), "modified keys do not order training")
 	assert_equal(adapter.translate(key_event(KEY_F11))[0], {"type": "toggle_status_indicators"}, "F11 toggles compact indicators")
 	assert_equal(adapter.translate(key_event(KEY_HOME))[0], {"type": "next_sound_cue"}, "Home cycles known positional alerts")
 

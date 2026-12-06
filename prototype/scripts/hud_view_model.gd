@@ -5,6 +5,7 @@ const IconRegistry := preload("res://scripts/interface_icon_registry.gd")
 const GateCatalog := preload("res://scripts/gate_catalog.gd")
 const Expedition := preload("res://scripts/expedition.gd")
 const RoRCommands := preload("res://scripts/commands.gd")
+const InputAdapter := preload("res://scripts/input_adapter.gd")
 const RESOURCE_NAMES := {0: "food", 1: "wood", 2: "stone", 3: "gold"}
 const FORMATIONS := [
 	{"id": "LINE", "label": "Линия", "hotkey": "F5"},
@@ -29,9 +30,7 @@ const HIDDEN_COMMAND_REASONS := {
 	"invalid_production_building": true,
 	"unknown_technology": true,
 	"technology_disabled": true,
-	"missing_prerequisites": true,
 	"already_researched": true,
-	"already_researching": true,
 	"wrong_research_location": true,
 	"invalid_research_building": true,
 }
@@ -314,6 +313,8 @@ func _build_from_selected(snapshot: Dictionary, selected: Array, formation_name:
 			var reason := disabled_reason if not disabled_reason.is_empty() else String(option.get("reason", ""))
 			var unit_kind := String(option.get("kind", ""))
 			var unit_context := _production_unit_context(unit_kind, building, option)
+			# Fire Galley shares the fifth DAT button with the Catapult Trireme.
+			var slot := 6 if unit_kind == "fire_galley" else int(option.get("button_id", 0))
 			var queued_count: int = production_queue.filter(func(order): return String(order.get("order_type", "unit")) == "unit" and String(order.get("kind", "")) == unit_kind).size()
 			var last_matching_index := -1
 			for queue_index in range(production_queue.size() - 1, -1, -1):
@@ -333,7 +334,7 @@ func _build_from_selected(snapshot: Dictionary, selected: Array, formation_name:
 				"population_cost": int(option.get("population_cost", 0)),
 				"queue_count": queued_count,
 				"cancel_queue_index": last_matching_index,
-				"hotkey": "Z" if unit_kind == "swordsman" else "T" if unit_kind == "scout" else "",
+				"hotkey": InputAdapter.TRAIN_HOTKEYS[slot - 1] if slot > 0 and slot <= InputAdapter.TRAIN_HOTKEYS.size() else "",
 				"duration": float(option.get("duration", 0.0)),
 				"enabled": bool(option.get("accepted", false)) and reason.is_empty(),
 				"active": false,
@@ -565,7 +566,10 @@ static func status_indicators(snapshot: Dictionary, model: Dictionary) -> Dictio
 	var population: Dictionary = model.get("population", {})
 	var player_state: Dictionary = snapshot.get("player_state", {})
 	var queue: Array = model.get("queue", [])
-	var blocked := int(player_state.get("blocked_population_queues", 0)) > 0 or (not queue.is_empty() and String(queue[0].get("status", "")) == "blocked_population")
+	var cap := int(population.get("cap", 0))
+	var points := int(population.get("points", int(population.get("current", 0)) * 2))
+	var at_capacity := points > 0 and points >= cap * 2
+	var blocked := at_capacity or int(player_state.get("blocked_population_queues", 0)) > 0 or (not queue.is_empty() and String(queue[0].get("status", "")) == "blocked_population")
 	var elapsed := maxf(0.0, float(snapshot.get("match_elapsed_seconds", float(snapshot.get("tick", 0)) * 0.05)))
 	var whole_seconds := floori(elapsed)
 	var hours := int(whole_seconds / 3600.0)

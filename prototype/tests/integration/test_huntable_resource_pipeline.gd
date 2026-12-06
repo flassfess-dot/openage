@@ -76,13 +76,31 @@ func verify_hunter_to_carcass_pipeline(catalog) -> void:
 	assert_equal(catalog.projectile_frame_info(spear_stub).get("asset_name"), "hunter_spear", "Hunter spear uses source-aware projectile registry")
 
 	var carcass: Variant = null
+	var audio := preload("res://scripts/presentation_audio_router.gd").new()
+	audio.configure(catalog.runtime_catalog_data, catalog.sound_catalog_data, catalog.asset_records, catalog.graphics_catalog_data, catalog.object_catalog_data)
+	var router := preload("res://scripts/presentation_audio_event_router.gd").new()
+	router.configure(audio)
+	var heard_throw := false
+	var checked_impact := false
+	world.begin_event_capture()
 	for unused in range(1800):
 		world.advance(0.05, 1, 2)
+		for event in world.drain_domain_events():
+			if event.type == "attack" and event.payload.attacker_id == hunter.id:
+				var requests := router.consume([event], func(_id): return hunter)
+				if not requests.is_empty():
+					assert_equal(requests[0].get("sound_id"), 110, "spear release plays the Hunter's original hunt.wav")
+					heard_throw = true
+			if event.type == "projectile_impact" and event.payload.source_id == hunter.id:
+				assert_true(router.consume([event], func(_id): return hunter).is_empty(), "spear impact does not replay the flight sprite's boat hit")
+				checked_impact = true
 		var carcasses: Array = world.get_resources().filter(func(resource): return String(resource.get("kind", "")) == "gazelle_carcass")
 		if not carcasses.is_empty():
 			carcass = carcasses[0]
 			break
 	assert_true(carcass != null, "dead Gazelle becomes a gatherable carcass after death animation (hp=%.2f death=%s gazelle_task=%s hunter_task=%s hunter_reason=%s gazelle_pos=%s hunter_pos=%s projectiles=%d)" % [float(gazelle.get("hp", -1.0)), String(gazelle.get("death_phase", "")), String(gazelle.get("task", "")), String(hunter.get("task", "")), String(hunter.get("diagnostic_reason", "")), gazelle.get("pos", Vector2.ZERO), hunter.get("pos", Vector2.ZERO), world.get_projectiles().size()])
+	world.end_event_capture()
+	assert_true(heard_throw and checked_impact, "hunting exercises both audible release and actual spear impact")
 	if carcass == null:
 		return
 	assert_equal(carcass.get("source_unit_id"), 262, "carcass keeps original dead-unit identity")

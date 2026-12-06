@@ -354,7 +354,9 @@ static func building_command_options(world, source: Dictionary, team: int, optio
 	elif bool(options.get("economic_production_options_only",false)):
 		result = economic_production_options(world,source,team)
 	else:
-		result = {"train":world.get_unit_production_options(int(source.get("id",-1)),team),"research":world.get_research_options(int(source.get("id",-1)),team)}
+		var building_id := int(source["id"])
+		var include_locked := not bool(options.get("include_ai_profiles", false))
+		result = {"train": world.get_unit_production_options(building_id, team), "research": world.get_research_options(building_id, team, include_locked)}
 	var technologies: Array = options.get("planning_technology_ids",[])
 	if not technologies.is_empty():
 		var row := {"command_options":result}

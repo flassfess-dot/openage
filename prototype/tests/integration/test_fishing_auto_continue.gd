@@ -4,6 +4,7 @@ const Catalog := preload("res://scripts/resource_catalog.gd")
 const World := preload("res://scripts/simulation_world.gd")
 const Commands := preload("res://scripts/commands.gd")
 const Controller := preload("res://scripts/game_controller.gd")
+const ContextResolver := preload("res://scripts/context_resolver.gd")
 const OrderPipeline := preload("res://scripts/order_pipeline.gd")
 var failures: Array[String] = []
 
@@ -14,6 +15,8 @@ func _initialize() -> void:
 	test_continuous_delivery(catalog, true)
 	test_full_cargo_remembers_next_shoal(catalog)
 	test_crowded_dock_resumes_work(catalog)
+	test_head_on_channel(catalog, false)
+	test_head_on_channel(catalog, true)
 	test_own_vision(catalog)
 	test_extended_sight_and_ties(catalog)
 	test_unreachable_shoal(catalog)
@@ -66,6 +69,62 @@ func test_continuous_delivery(catalog, upgraded: bool) -> void:
 	advance_until(world, func():return world.get_resource_amount(1,0) == food_before+3 and boat["task"] == "idle", 2400)
 	check(world.get_resource_amount(1,0) == food_before+3, "boat delivers both shoals exactly once")
 	check(second["amount"] == 0 and boat["task"] == "idle", "boat rests when no fish remains in sight")
+
+func test_head_on_channel(catalog, take_control: bool) -> void:
+	var f := fixture(catalog)
+	var world = f.world
+	var carrier: Dictionary = f.boat
+	var terrain: Array[int] = []
+	for y in range(32):
+		for x in range(32):
+			var channel := x >= 14 and x <= 17
+			var wet := x < 24 and (not channel or y == 10)
+			terrain.append(1 if wet else 2 if x == 24 else 0)
+	world.configure_map_data({"terrain_ids": terrain})
+	var start := Vector2(13.4, 10.5)
+	for field in ["pos", "previous_pos", "target", "destination"]:
+		world.set_entity_field(carrier, field, start)
+	var incoming: Dictionary = world.add_unit(1, "fishing_boat", Vector2(18.5, 10.5), false)
+	var shoal: Dictionary = world.add_resource("deep_fish", Vector2(11.5, 10.5), 500)
+	world.rebuild_spatial_index(false)
+	var controller := Controller.new(world)
+	for boat in [carrier, incoming]:
+		world.set_entity_field(boat, "carry_capacity", 2.0)
+		var ids: Array[int] = [boat.id]
+		controller.enqueue_command(Commands.GatherCommand.new(0, ids, shoal.id), true, 1)
+	controller.process_commands()
+	world.set_entity_field(carrier, "carried_amount", 2.0)
+	world.set_entity_field(carrier, "carried_resource_type_id", 0)
+	var food_before: int = world.get_resource_amount(1, 0)
+	var hulls: float = carrier.footprint_radius + incoming.footprint_radius
+	var closest := INF
+	var ordered := false
+	var manual_target := Vector2(12.5, 7.5)
+	for unused in range(2600):
+		world.advance(0.05, 1, 2)
+		var gap := Vector2(carrier.pos).distance_to(incoming.pos)
+		closest = minf(closest, gap)
+		if take_control and not ordered and gap < hulls + 0.35:
+			var intent := ContextResolver.resolve([incoming], null, manual_target, 1)
+			check(intent.type == "move", "right-clicking water gives the fishing boat a move order")
+			var ids: Array[int] = [incoming.id]
+			var move := Commands.FormationMoveCommand.new(controller.tick_index, ids, intent.target, "LINE", Vector2.ZERO)
+			move.params["preserve_formations"] = true
+			controller.enqueue_command(move, true, 1)
+			controller.process_commands()
+			ordered = true
+		if take_control:
+			if ordered and incoming.task == "idle" and carrier.deposit_cycles >= 2: break
+		elif carrier.deposit_cycles >= 2 and incoming.deposit_cycles >= 2:
+			break
+	check(closest < hulls + 0.35 and closest >= hulls - 0.02, "the hulls meet in the channel and stay separated")
+	if take_control:
+		check(ordered and incoming.task == "idle" and Vector2(incoming.pos).distance_to(manual_target) < 0.13, "manual movement takes the boat through the bottleneck to the clicked water")
+		check(carrier.deposit_cycles >= 2, "the other boat still delivers food after the manual order")
+	else:
+		check(carrier.deposit_cycles >= 2 and incoming.deposit_cycles >= 2, "both boats repeatedly deliver through a single-file channel")
+	check(world.get_resource_amount(1, 0) >= food_before + (4 if take_control else 8), "the dock receives the delivered fish")
+	world.task_coordinator.shutdown()
 
 func test_full_cargo_remembers_next_shoal(catalog) -> void:
 	var f := fixture(catalog)

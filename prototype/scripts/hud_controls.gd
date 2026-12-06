@@ -62,6 +62,7 @@ var interface_skin
 var interface_style_index := 0
 var command_styles: Dictionary = {}
 var hotkey_chip := StyleBoxFlat.new()
+var disabled_research_material := ShaderMaterial.new()
 var current_layout: Dictionary = {}
 var current_model: Dictionary = {}
 var selection_context := ""
@@ -80,6 +81,7 @@ var score_panel := MinimapScores.new()
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disabled_research_material.shader = preload("res://assets/ui/hud/disabled_research.gdshader")
 	build_controls()
 	status_panel = StatusPanel.new()
 	add_child(status_panel)
@@ -332,6 +334,7 @@ func set_view_model(model: Dictionary) -> void:
 		queue_badges[index].text = "×%d" % queue_count if queue_count > 0 else ""
 		button.disabled = not bool(command.get("enabled", false))
 		(button as CommandButton).command_selected = icon_kind == "gate_mode" and bool(command.get("active", false))
+		button.material = disabled_research_material if button.disabled and command.get("type") == "research" else null
 		var is_toggle := String(command.get("type", "")) == "trade_resource"
 		if button.toggle_mode != is_toggle: button.toggle_mode = is_toggle
 		var group: ButtonGroup = trade_resource_group if is_toggle else null
@@ -604,6 +607,8 @@ static func reason_text(reason: String) -> String:
 		"battle_over": "Матч завершён",
 		"player_not_active": "Режим наблюдателя",
 		"insufficient_resources": "Недостаточно ресурсов",
+		"missing_prerequisites": "Сначала выполните условия исследования",
+		"already_researching": "Исследование уже в очереди",
 		"population_cap": "Достигнут предел населения",
 		"queue_full": "Очередь заполнена",
 		"different_unit_line_queued": "Сначала завершите или остановите текущую линию",

@@ -863,6 +863,7 @@
   {"archive": "sounds", "extension": "wav", "id": 5121, "name": "source_sound_5121"},
   {"archive": "sounds", "extension": "wav", "id": 5122, "name": "source_sound_5122"},
   {"archive": "sounds", "extension": "wav", "id": 5123, "name": "source_sound_5123"},
+  {"archive": "sounds", "extension": "wav", "id": 5125, "name": "hunter_throw"},
   {"archive": "sounds", "extension": "wav", "id": 5126, "name": "source_sound_5126"},
   {"archive": "sounds", "extension": "wav", "id": 5129, "name": "source_sound_5129"},
   {"archive": "sounds", "extension": "wav", "id": 5138, "name": "source_sound_5138"},

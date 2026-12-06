@@ -141,6 +141,8 @@ static func _inside_open_envelope(position: Vector2, envelope: Variant) -> bool:
 static func _walkable_alternative(unit: Dictionary, desired: Vector2, position: Vector2, speed: float, delta: float, navigation_grid) -> Vector2:
 	if desired.length_squared() <= 0.000001:
 		return Vector2.ZERO
+	if _position_walkable(position + desired * delta, float(unit.get("footprint_radius", 0.3)), navigation_grid, String(unit.get("movement_domain", "land")), int(unit.get("terrain_restriction", -1))):
+		return desired
 	var angles := [PI / 4.0, -PI / 4.0, PI / 2.0, -PI / 2.0]
 	if int(unit.get("id", 0)) % 2 == 0:
 		angles = [-PI / 4.0, PI / 4.0, -PI / 2.0, PI / 2.0]

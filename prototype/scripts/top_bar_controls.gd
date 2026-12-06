@@ -155,6 +155,8 @@ func _draw() -> void:
 		draw_rect(well, Color("191c17"))
 	draw_rect(well, rim[0], false, 1)
 	var indicators: Dictionary = current_model.get("status_indicators", {})
+	if bool(indicators.get("blocked", false)) and bool(indicators.get("blink_on", false)):
+		draw_rect(population_rectangle.grow(2.0), Color("ffb260"), false, 2.0)
 	var population_color := Color("dc815c") if bool(indicators.get("blocked", false)) else text_color
 	draw_string(body, population_rectangle.position + Vector2(27, 17), population_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, resource_font_size(), population_color)
 

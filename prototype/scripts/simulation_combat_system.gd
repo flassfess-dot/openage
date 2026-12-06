@@ -421,6 +421,7 @@ func apply_attack_frame_event(unit: Dictionary, enemy: Dictionary, player_team: 
 		world.emit_domain_event("attack", {
 			"attacker_id": int(unit["id"]),
 			"target_id": int(enemy["id"]),
+			"attack_state": unit.get("presentation_state_overrides", {}).get(AnimationController.ATTACK_WINDUP, "attack"),
 			"ranged": int(unit.get("projectile_id", -1)) >= 0,
 		})
 	if int(unit.get("projectile_id", -1)) >= 0 or float(unit.get("attack_range", 0.0)) > 1.5:
@@ -563,6 +564,7 @@ func update_projectiles(delta: float, player_team: int) -> void:
 		_destroy_trees_at_impact(projectile)
 		projectile["impact_position"] = Vector2(projectile["pos"])
 		if world.capture_domain_events:
+			var source: Dictionary = world.object_record_by_id(int(projectile.get("projectile_unit_id", -1)), int(projectile.get("team", 0)))
 			world.emit_domain_event("projectile_impact", {
 				"projectile_id": int(projectile["id"]),
 				"source_id": int(projectile.get("source_id", -1)),
@@ -570,6 +572,7 @@ func update_projectiles(delta: float, player_team: int) -> void:
 				"position": Vector2(projectile["pos"]),
 				"elevation": float(projectile.get("target_elevation", 0.0)),
 				"impact_effect_graphic_id": int(projectile.get("impact_effect_graphic_id", -1)),
+				"flight_graphic_id": int(source.get("graphics", {}).get("idle", -1)),
 				"blast_range": float(projectile.get("blast_range", 0.0)),
 				"hit_target_ids": projectile.get("hit_target_ids", []).duplicate(),
 			})
