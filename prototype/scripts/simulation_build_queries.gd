@@ -59,7 +59,7 @@ func _build_option(world, team: int, kind: String) -> Dictionary:
 
 func _build_option_catalog(world, team: int) -> Dictionary:
 	var town_center_available: bool = world.can_build_town_center(team)
-	var rules := [world.technology_system.revision(team), world.civilization_by_team.get(team, 13), world.data_repository.revision, town_center_available]
+	var rules := [world.cache_epoch, world.technology_system.revision(team), world.civilization_by_team.get(team, 13), world.data_repository.revision, town_center_available]
 	var cached: Dictionary = build_option_catalog_cache.get(team, {})
 	if cached.get("rules") == rules:
 		return cached
