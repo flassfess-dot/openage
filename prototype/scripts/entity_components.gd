@@ -204,7 +204,7 @@ static func for_unit(entity_id: int, team: int, civilization_id: int, kind: Stri
 			"pool_recovery_per_second": maxf(0.0, float(trade_runtime.get("pool_recovery_per_second", 1.0))),
 			"allowed_input_resource_type_ids": allowed_trade_input_ids,
 			"selected_input_resource_type_id": int(trade_runtime.get("default_input_resource_type_id", 1)),
-			"profit_policy": String(trade_runtime.get("profit_policy", "ror_distance_calibration_pending_v1")),
+			"profit_policy": String(trade_runtime.get("profit_policy", preload("res://scripts/trade_profit_policy.gd").POLICY_ID)),
 			"target_dock_id": -1,
 			"home_dock_id": -1,
 			"stage": "idle",

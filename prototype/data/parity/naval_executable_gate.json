@@ -61,7 +61,8 @@
   ],
   "trade_profit": {
     "status": "measurement_pending",
-    "policy_id": "ror_distance_calibration_pending_v1",
+    "policy_id": "ror_squared_distance_v1",
+    "formula_source": "EMPIRESX.EXE 00.01.6.1120, trade action 0x4B6F31-0x4B6FA4 and dock preview 0x4F9079-0x4F90F6",
     "required_map_count": 3,
     "distance_samples": ["minimum_legal", "quarter_diagonal", "half_diagonal", "maximum_legal"],
     "required_fields": ["map_width_tiles", "map_height_tiles", "home_x", "home_y", "target_x", "target_y", "euclidean_distance_tiles", "observed_gold", "repetitions"],

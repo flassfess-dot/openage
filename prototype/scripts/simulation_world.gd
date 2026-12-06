@@ -2762,6 +2762,10 @@ func unit_resource_cost(kind: String, team: int) -> Dictionary:
 
 func _calculate_object_resource_cost(kind: String, team: int) -> Dictionary:
 	var source := object_record_for(kind, team)
+	var source_id := int(source.get("unit_id", -1))
+	var current_id := technology_system.resolved_unit_id(team, source_id)
+	if current_id != source_id:
+		source = object_record_by_id(current_id, team)
 	var resources: Dictionary = source.get("resources", {})
 	var stats: Dictionary = {} if resources.has("cost") and source.has("unit_id") else unit_stats(kind)
 	var cost: Dictionary = {}
@@ -2775,21 +2779,21 @@ func apply_object_cost_modifiers(base_cost: Dictionary, source_unit_id: int, tea
 	var result := base_cost.duplicate(true)
 	var source := object_record_by_id(source_unit_id, team)
 	var unit_class := int(source.get("unit_class", -1))
-	var resolved_id := technology_system.resolved_unit_id(team, source_unit_id)
 	for command_value in technology_system.persistent_entity_effects(team):
 		var command: Dictionary = command_value
 		if int(command.get("attr_c", -1)) != 100:
 			continue
 		var target_id := int(command.get("attr_a", -1))
 		var target_class := int(command.get("attr_b", -1))
-		if target_id >= 0 and target_id not in [source_unit_id, resolved_id]:
+		if target_id >= 0 and target_id != source_unit_id:
 			continue
 		if target_id < 0 and target_class != unit_class:
 			continue
 		var raw_type := int(command.get("type_id", -1))
 		var effect_type := raw_type % 10 if raw_type >= 10 and raw_type < 30 else raw_type
 		for resource_id in result.keys():
-			result[resource_id] = maxi(0, roundi(apply_effect_operator(float(result[resource_id]), effect_type, float(command.get("attr_d", 0.0)))))
+			# The original updates each integer cost slot separately and truncates it.
+			result[resource_id] = maxi(0, int(apply_effect_operator(float(result[resource_id]), effect_type, float(command.get("attr_d", 0.0)))))
 	return result
 
 

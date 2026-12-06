@@ -38,7 +38,7 @@ func verify_market_unlock_and_source_contract(catalog) -> void:
 	assert_equal(farm_runtime.get("required_technology_id"), 26, "Farm is gated by original Market completion connector")
 	assert_equal(farm_runtime.get("resource_amount_id"), 36, "Farm capacity uses original civilization resource 36")
 	assert_equal(farm_runtime.get("max_gatherers"), 1, "Farm declares one working position")
-	assert_equal(world.building_cost("farm", 1), {1: 64}, "Roman Farm applies original 15 percent building discount to 75 wood")
+	assert_equal(world.building_cost("farm", 1), {1: 63}, "Roman Farm applies original 15 percent building discount to 75 wood")
 	var farm_source: Dictionary = world.object_record_by_id(50, 1)
 	assert_equal(farm_source.get("health"), 50.0, "Farm uses original 50 hit points")
 	assert_equal(farm_source.get("production", {}).get("creation_time"), 30, "Farm uses original 30 second construction time")
@@ -51,7 +51,7 @@ func verify_market_unlock_and_source_contract(catalog) -> void:
 	world.grant_technology(1, 101)
 	assert_true(world.get_researched_technologies(1).has(94), "Tool Age and Granary resolve Market connector 94")
 	assert_true(world.is_object_available(1, 84), "Market becomes available through source enable effect")
-	assert_equal(world.building_cost("market", 1), {1: 128}, "Roman Market applies original discount to 150 wood")
+	assert_equal(world.building_cost("market", 1), {1: 127}, "Roman Market applies original discount to 150 wood")
 
 	var market: Dictionary = world.add_building(941, "market", Vector2(12.0, 6.0), 1)
 	assert_equal(market.get("source_unit_id"), 84, "Market keeps source identity")
@@ -106,7 +106,7 @@ func verify_farm_build_gather_reseed(catalog) -> void:
 		return
 	var farm: Dictionary = farms[0]
 	var farm_id := int(farm["id"])
-	assert_equal(world.get_resource_amount(1, 1), wood_before - 64, "Farm reserves discounted Roman wood cost")
+	assert_equal(world.get_resource_amount(1, 1), wood_before - 63, "Farm reserves discounted Roman wood cost")
 	assert_equal(farm.get("state"), "foundation", "Farm begins as ordinary foundation")
 	assert_equal(farm.get("resource_state"), "planting", "foundation has explicit planting state")
 	assert_equal(farm.get("amount"), 0, "foundation exposes no food")
@@ -213,7 +213,7 @@ func verify_farm_build_gather_reseed(catalog) -> void:
 	assert_equal(int(farm["id"]), farm_id, "reseed preserves Farm entity identity")
 	assert_equal(farm.get("state"), "foundation", "reseed reuses ordinary construction lifecycle")
 	assert_equal(farm.get("resource_state"), "planting", "reseed returns Farm to planting state")
-	assert_equal(world.get_resource_amount(1, 1), reseed_wood_before - 64, "reseed pays ordinary Farm cost")
+	assert_equal(world.get_resource_amount(1, 1), reseed_wood_before - 63, "reseed pays ordinary Farm cost")
 	assert_true(world.cancel_foundation(farm_id), "Farm reseed can be cancelled through normal foundation cancellation")
 	assert_equal(farm.get("state"), "complete", "cancelled reseed restores depleted Farm")
 	assert_equal(farm.get("resource_state"), "depleted", "cancelled reseed does not create food")

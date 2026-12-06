@@ -33,7 +33,7 @@ static func _presentation_entity(entity: Dictionary, observer_team: int = 0, com
 			cargo.erase("count")
 	var trade: Dictionary = result.get("components", {}).get("trade", {})
 	if bool(trade.get("enabled", false)) and observer_team > 0 and int(entity.get("team", 0)) != observer_team:
-		for private_field in ["target_dock_id", "home_dock_id", "selected_input_resource_type_id", "approach_position", "cargo_goods", "cargo_gold", "trip_count"]:
+		for private_field in ReadContract.PRIVATE_TRADE_FIELDS:
 			trade.erase(private_field)
 	return result
 
@@ -96,7 +96,7 @@ static func _compact_control_entity(entity: Dictionary, observer_team: int = 0, 
 	if not trade.is_empty():
 		components["trade"] = trade.duplicate(true)
 		if observer_team > 0 and int(entity.get("team", 0)) != observer_team:
-			for private_field in ["target_dock_id", "home_dock_id", "selected_input_resource_type_id", "approach_position", "cargo_goods", "cargo_gold", "trip_count"]:
+			for private_field in ReadContract.PRIVATE_TRADE_FIELDS:
 				components["trade"].erase(private_field)
 	if observer_team > 0 and int(entity.get("team", 0)) != observer_team:
 		for private_key in ["production_progress", "rally_point", "rally_point_set", "resource_id", "dropoff_id", "worker_role_source_unit_id", "diagnostic_reason"]:

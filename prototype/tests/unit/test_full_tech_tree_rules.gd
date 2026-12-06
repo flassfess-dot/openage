@@ -22,7 +22,7 @@ func _initialize() -> void:
 		world.set_team_civilization(1, 15)
 	assert_equal(ordinary.technology_system.tribute_tax(1), 0.0, "ordinary Palmyra has free tribute")
 	assert_equal(full_tree.technology_system.tribute_tax(1), 0.25, "Full Tech Tree uses the common DAT tribute resource")
-	assert_equal(full_tree.technology_system.trade_profit_multiplier(1), 1.0, "Full Tech Tree removes Palmyra's double trade profit")
+	assert_equal(full_tree.technology_system.trade_profit_multiplier(1), 2.0, "Full Tech Tree preserves the Palmyran ship owner's trade multiplier")
 	assert_equal(full_tree.unit_resource_cost("villager", 1), {0: 50}, "Full Tech Tree charges the base villager price")
 	for world in [ordinary, full_tree]:
 		world.set_team_civilization(1, 16)

@@ -76,7 +76,7 @@ func start_route(traders: Array, target_dock: Dictionary) -> String:
 	for trader_value in traders:
 		var trader: Dictionary = trader_value
 		var trade: Dictionary = trader["components"]["trade"]
-		var home: Variant = _nearest_home_dock(int(trader.get("team", 0)), target_dock, trade)
+		var home: Variant = _nearest_home_dock(int(trader.get("team", 0)), target_dock.pos, trade)
 		if home == null:
 			return "no_home_dock"
 		plans.append({"trader": trader, "home": home})
@@ -91,7 +91,7 @@ func start_route(traders: Array, target_dock: Dictionary) -> String:
 		world.set_entity_field(trader, "task", "trade")
 		world.set_entity_field(trader, "target_id", int(target_dock.get("id", -1)))
 		world.begin_entity_order(trader, "trade", int(target_dock.get("id", -1)), Vector2(target_dock.get("pos", trader.get("pos", Vector2.ZERO))), true)
-		if int(trade.get("cargo_gold", 0)) > 0:
+		if float(trade.get("cargo_gold", 0)) > 0:
 			_begin_leg(trader, plan["home"], "to_home")
 		else:
 			_begin_leg(trader, target_dock, "to_target")
@@ -112,13 +112,13 @@ func cancel(trader: Dictionary, reason: String = "cancelled") -> void:
 		return
 	world.release_building_approach_slot(trader)
 	world.set_entity_field(trader, "target_building_id", -1)
-	trade["stage"] = "holding_gold" if int(trade.get("cargo_gold", 0)) > 0 else "idle"
+	trade["stage"] = "holding_gold" if float(trade.get("cargo_gold", 0)) > 0 else "idle"
 	world.entity_mutations.mark_ui_control_changed(world, trader)
 	trade["approach_position"] = Vector2(trader.get("pos", Vector2.ZERO))
 	world.emit_domain_event("trade_route_stopped", {
 		"trader_id": int(trader.get("id", -1)),
 		"reason": reason,
-		"cargo_gold": int(trade.get("cargo_gold", 0)),
+		"cargo_gold": float(trade.get("cargo_gold", 0)),
 	})
 
 
@@ -143,7 +143,8 @@ func advance_unit(trader: Dictionary, delta: float) -> Dictionary:
 		world.set_entity_field(trader, "task", "idle")
 		return _idle_result()
 	var target: Variant = world.find_building(int(trade.get("target_dock_id", -1)))
-	if not _valid_dock(target, int(trade.get("target_building_source_id", -1))) or int(target.get("team", 0)) == int(trader.get("team", 0)):
+	var target_available := _valid_dock(target, int(trade.get("target_building_source_id", -1))) and int(target.team) != int(trader.team)
+	if stage != "to_home" and not target_available:
 		_finish(trader, "trade_target_unavailable")
 		return _idle_result()
 	if stage in ["waiting_goods", "waiting_resource"]:
@@ -154,9 +155,13 @@ func advance_unit(trader: Dictionary, delta: float) -> Dictionary:
 			else:
 				_begin_leg(trader, home, "to_home")
 		return _idle_result()
+	var previous_home := int(trade.get("home_dock_id", -1))
 	var dock: Variant = target if stage == "to_target" else _resolve_home_dock(trader, target)
 	if dock == null:
 		_finish(trader, "no_home_dock")
+		return _idle_result()
+	if stage == "to_home" and int(dock.id) != previous_home:
+		_begin_leg(trader, dock, "to_home")
 		return _idle_result()
 	var approach := Vector2(trade.get("approach_position", trader.get("pos", Vector2.ZERO)))
 	if Vector2(trader.get("pos", Vector2.ZERO)).distance_squared_to(approach) > ARRIVAL_DISTANCE_SQUARED:
@@ -173,7 +178,10 @@ func advance_unit(trader: Dictionary, delta: float) -> Dictionary:
 				_begin_leg(trader, home, "to_home")
 	elif stage == "to_home":
 		_deposit_gold(trader, dock)
-		_begin_leg(trader, target, "to_target")
+		if target_available:
+			_begin_leg(trader, target, "to_target")
+		else:
+			_finish(trader, "trade_target_unavailable")
 	return _idle_result()
 
 
@@ -223,7 +231,7 @@ func _validate_route_group(traders: Array, target_dock: Dictionary) -> String:
 			return "trade_requires_foreign_dock"
 		if world.visibility_system.state_at_world(int(trader.get("team", 0)), Vector2(target_dock.get("pos", Vector2.ZERO))) == FogOfWar.UNKNOWN:
 			return "trade_dock_unexplored"
-		if _nearest_home_dock(int(trader.get("team", 0)), target_dock, trade) == null:
+		if _nearest_home_dock(int(trader.get("team", 0)), target_dock.pos, trade) == null:
 			return "no_home_dock"
 	return ""
 
@@ -234,9 +242,8 @@ func _valid_dock(dock: Variant, source_id: int) -> bool:
 	return dock.get("unit_lineage", []).any(func(value): return int(value) == source_id)
 
 
-func _nearest_home_dock(team: int, target: Dictionary, trade: Dictionary) -> Variant:
+func _nearest_home_dock(team: int, target_position: Vector2, trade: Dictionary) -> Variant:
 	var source_id := int(trade.get("target_building_source_id", -1))
-	var target_position := Vector2(target.get("pos", Vector2.ZERO))
 	var selected: Variant = null
 	var selected_distance := INF
 	var selected_id := 2147483647
@@ -253,12 +260,13 @@ func _nearest_home_dock(team: int, target: Dictionary, trade: Dictionary) -> Var
 	return selected
 
 
-func _resolve_home_dock(trader: Dictionary, target: Dictionary) -> Variant:
+func _resolve_home_dock(trader: Dictionary, target: Variant) -> Variant:
 	var trade: Dictionary = trader["components"]["trade"]
 	var home: Variant = world.find_building(int(trade.get("home_dock_id", -1)))
 	if _valid_dock(home, int(trade.get("target_building_source_id", -1))) and int(home.get("team", 0)) == int(trader.get("team", 0)):
 		return home
-	home = _nearest_home_dock(int(trader.get("team", 0)), target, trade)
+	var reference: Vector2 = target.pos if target != null else trade.get("purchase_position", trader.pos)
+	home = _nearest_home_dock(int(trader.get("team", 0)), reference, trade)
 	if home != null:
 		trade["home_dock_id"] = int(home.get("id", -1))
 	return home
@@ -273,6 +281,8 @@ func _register_pool(team: int, trade: Dictionary) -> void:
 func _begin_leg(trader: Dictionary, dock: Dictionary, stage: String) -> bool:
 	var trade: Dictionary = trader["components"]["trade"]
 	trade["stage"] = stage
+	if stage == "to_home":
+		trade["cargo_gold"] = _cargo_profit(trader, dock)
 	world.entity_mutations.mark_ui_control_changed(world, trader)
 	trade["approach_position"] = world.dropoff_approach_position(trader, dock)
 	if not trade["approach_position"] is Vector2:
@@ -308,10 +318,13 @@ func _try_load_trade_goods(trader: Dictionary, target: Dictionary) -> bool:
 		return false
 	world.economy_system.change_resource_amount(owner, input_resource, -amount,"trade_out")
 	trade_goods_by_team[target_team] = maxf(0.0, trade_goods(target_team) - float(amount))
-	var base_gold := TradeProfitPolicy.profit_between(Vector2(home.get("pos", Vector2.ZERO)), Vector2(target.get("pos", Vector2.ZERO)), world.map_size)
+	var home_position := Vector2(home["pos"])
+	var target_position := Vector2(target["pos"])
+	var base_gold := TradeProfitPolicy.profit_between(home_position, target_position, amount)
 	var profit_multiplier: float = float(world.technology_system.trade_profit_multiplier(owner))
-	var gold := maxi(0, roundi(float(base_gold) * profit_multiplier))
 	trade["cargo_goods"] = amount
+	trade["purchase_position"] = target_position
+	var gold := _cargo_profit(trader, home)
 	trade["cargo_gold"] = gold
 	world.entity_mutations.mark_ui_control_changed(world, trader)
 	world.set_entity_field(trader, "diagnostic_reason", "trade_returning_gold")
@@ -329,14 +342,25 @@ func _try_load_trade_goods(trader: Dictionary, target: Dictionary) -> bool:
 	return true
 
 
+func _cargo_profit(trader: Dictionary, home: Dictionary) -> float:
+	var trade: Dictionary = trader["components"]["trade"]
+	if not trade.has("purchase_position"):
+		# Older saves recorded the price but not the purchase dock. A new
+		# route may already have overwritten target_dock_id for this cargo.
+		return float(trade.get("cargo_gold", 0))
+	return TradeProfitPolicy.profit_between(home.pos, trade.purchase_position, int(trade.cargo_goods),
+		world.technology_system.trade_profit_multiplier(int(trader.team)))
+
+
 func _deposit_gold(trader: Dictionary, home: Dictionary) -> void:
 	var trade: Dictionary = trader["components"]["trade"]
-	var gold := int(trade.get("cargo_gold", 0))
+	var gold := _cargo_profit(trader, home)
 	var output_resource := int(trade.get("output_resource_type_id", 3))
 	if gold > 0:
 		world.economy_system.change_resource_amount(int(trader.get("team", 0)), output_resource, gold,"trade_in")
 	trade["cargo_goods"] = 0
 	trade["cargo_gold"] = 0
+	trade.erase("purchase_position")
 	world.entity_mutations.mark_ui_control_changed(world, trader)
 	trade["trip_count"] = int(trade.get("trip_count", 0)) + 1
 	world.set_entity_field(trader, "diagnostic_reason", "trade_trip_complete")

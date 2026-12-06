@@ -499,6 +499,13 @@ func configure_harvestable_building(building: Dictionary, completed: bool) -> vo
 	world.set_entity_field(building, "resource_amount_id", int(runtime_metadata.get("resource_amount_id", -1)))
 	world.set_entity_field(building, "max_amount", maximum)
 	world.set_entity_field(building, "amount", maximum if completed else 0)
+	if String(building.get("kind", "")) == "farm":
+		# The original farm action switches its storage from food (0) to farm
+		# food (16), starting an empty harvestable buffer at each planting.
+		world.set_entity_field(building, "farm_ripe_food", 0.0)
+		world.set_entity_field(building, "farm_growth_time", world.victory_system.elapsed_seconds)
+		if building.has("fraction_harvested"):
+			world.set_entity_field(building, "fraction_harvested", 0.0)
 	world.set_entity_field(building, "resource_state", "available" if completed and maximum > 0 else "depleted" if completed else "planting")
 	world.set_entity_field(building, "resource_depletion_stage", 0 if maximum > 0 else 2)
 	var carrier: Dictionary = building.get("components", {}).get("resource_carrier", {})

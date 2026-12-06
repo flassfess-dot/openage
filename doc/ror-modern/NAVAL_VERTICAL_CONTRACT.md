@@ -28,7 +28,7 @@
 - Общий для целевого игрока pool начинается с исходных 0 goods, восстанавливается на 1/с до 100 с начала матча и расходуется партиями по 20. При нехватке goods или собственного выбранного ресурса судно ждёт у цели, не списывая ресурс заранее.
 - После загрузки 20 единиц судно возвращается в ближайший к цели собственный завершённый Dock, зачисляет gold и повторяет маршрут. Обычный stockpile владельца целевого Dock не меняется.
 - Route stage, cargo, pool и policy входят в canonical snapshot/replay. Presentation скрывает приватные route/cargo fields от чужого observer. HUD и contextual cursor создают только публичные команды.
-- Exact map-size-dependent distance-to-gold curve из executable пока не измерена. Жизненный цикл не зависит от неё: монотонная ограниченная реализация изолирована в `RoRTradeProfitPolicy` и явно сообщает `calibration_status: measurement_pending`, поэтому статус `PARITY` не заявляется.
+- `RoRTradeProfitPolicy` использует квадрат расстояния в клетках и множитель владельца корабля. Формула подтверждена оригинальным EXE; статус в метаданных — `executable_formula`. События погрузки и сдачи сохраняют дробное золото. Видеосверка рейсов входит в I12-019G.
 
 ## Архитектурные инварианты
 
@@ -55,7 +55,7 @@
 - Composite hull/sail/oars/weapon и обе player palettes прошли структурный и RGBA-golden аудит по импортированным исходным SLP. Это регрессионное доказательство наших source bindings, но не side-by-side сравнение с кадром оригинального executable.
 - Random-map generator гарантирует свободный source-valid Dock footprint и внешние land/water staging cells для каждой активной команды. Полная соревновательная балансировка береговых расстояний/ресурсов остаётся задачей расширенных random-map fairness rules.
 - Economic/tactical AI различает land/water knowledge, собирает fish, строит Dock, производит флот, торгует, атакует и проводит Transport через board/sail/unload. Более сложная координация нескольких десантов остаётся будущим расширением, но базовый planner и длительное evidence завершены.
-- Dock-to-Dock lifecycle интегрирован. Точная distance-to-gold policy остаётся отдельной задачей измерения оригинального executable.
+- Для торговли между портами подтверждены формула из EXE и доставка рассчитанной суммы. Открыта сверка записей оригинальных рейсов.
 - Damage/death/impact effects и доступные naval sound bindings интегрированы. Source sound 138 не содержит WAV resource (`resource_id = -1`), поэтому command voice остаётся честным source-owned пропуском без выдуманной замены. Fire Galley projectile presentation не входит в римский playable roster и остаётся общим будущим gap.
 
 ## Следующие срезы в обязательном порядке
@@ -63,7 +63,7 @@
 Они относятся к E3/E4 executable/content calibration и не требуют раннего возвращения к сценариям или кампаниям.
 
 1. Заполнить созданный `naval_executable_gate.json`: снять side-by-side кадры и тайминги оригинальной RoR на трёх фиксированных сценах для проверки source-driven golden, attack/death/impact audio timing и ориентации.
-2. Заполнить trade observations оригинального executable на фиксированных картах/дистанциях и заменить только `RoRTradeProfitPolicy`, не меняя lifecycle.
+2. Заполнить trade observations из видеозаписей оригинала на фиксированных картах и дистанциях и сопоставить их с формулой `ror_squared_distance_v1`.
 
 Морские gameplay-линии уже имеют статус `integrated`. `naval_world_parity` остаётся в `deferred_lines` только как измеряемый executable-level gate; переносить его в завершённые и заявлять `PARITY` можно лишь после двух сравнений выше.
 

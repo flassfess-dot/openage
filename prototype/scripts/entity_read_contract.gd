@@ -46,7 +46,7 @@ const CONTROL_FIELDS := [
 ]
 const ARRAY_FIELDS := ["behavior_tags", "unit_lineage", "allowed_gatherer_domains"]
 const NESTED_RENDER_FIELDS := ["footprint", "presentation_state_overrides"]
-const PRIVATE_TRADE_FIELDS := ["target_dock_id", "home_dock_id", "selected_input_resource_type_id", "approach_position", "cargo_goods", "cargo_gold", "trip_count"]
+const PRIVATE_TRADE_FIELDS := ["target_dock_id", "home_dock_id", "selected_input_resource_type_id", "approach_position", "purchase_position", "cargo_goods", "cargo_gold", "trip_count"]
 const PRIVATE_CONTROL_FIELDS := ["production_progress", "rally_point", "rally_point_set", "resource_id", "dropoff_id", "worker_role_source_unit_id", "diagnostic_reason"]
 
 # Data read by the HUD, context cursor, transport actions and formation preview.

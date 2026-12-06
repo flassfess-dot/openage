@@ -52,10 +52,9 @@ func tribute_tax(team: int) -> float:
 
 
 func trade_profit_multiplier(team: int) -> float:
-	# RoR's Palmyran trade bonus is a civilization rule, not a distance rule.
-	# Keep the identity here so TradeSystem never needs civilization IDs.
+	# The original trade action checks the ship owner's identity even in Full Tech Tree.
 	var state := _state(team)
-	return 2.0 if int(state.get("civilization_id", -1)) == 15 and state.get("civilization_bonuses_enabled", true) else 1.0
+	return 2.0 if int(state.get("civilization_id", -1)) == 15 else 1.0
 
 
 func set_team_civilization(team: int, civilization_id: int, bonuses_enabled: bool = true) -> void:

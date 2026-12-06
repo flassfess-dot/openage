@@ -607,7 +607,7 @@
           "default_input_resource_type_id": 1,
           "allowed_input_resource_type_ids": [0, 1, 2],
           "output_resource_type_id": 3,
-          "profit_policy": "ror_distance_calibration_pending_v1"
+          "profit_policy": "ror_squared_distance_v1"
         },
         "presentation_states": {
           "idle": {"asset_name": "trade_boat_idle", "enemy_asset_name": "enemy_trade_boat_idle", "graphic_field": "idle", "loop": true},

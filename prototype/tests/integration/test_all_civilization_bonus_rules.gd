@@ -57,7 +57,7 @@ func verify_cost_effect(world, source: Dictionary, command: Dictionary, civiliza
 		if int(candidate.get("attr_c", -1)) != 100 or not command_matches_source(candidate, source):
 			continue
 		expected = apply_operator(expected, int(candidate.get("type_id", -1)), float(candidate.get("attr_d", 0.0)))
-	assert_equal(int(result.get(0, -1)), maxi(0, roundi(expected)), "civilization %d source %d production cost uses every matching DAT modifier" % [civilization_id, int(source.get("unit_id", -1))])
+	assert_equal(int(result.get(0, -1)), maxi(0, int(expected)), "civilization %d source %d production cost uses every matching DAT modifier" % [civilization_id, int(source.get("unit_id", -1))])
 	assert_true(command_matches_source(command, source), "cost probe targets the command source")
 
 

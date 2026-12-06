@@ -33,7 +33,7 @@ func verify_source_contracts_and_age_replacements(catalog) -> void:
 	world.set_population_cap(1, 50)
 	world.set_population_housing(1, 50)
 
-	assert_building_contract(world, "house", 70, 75.0, 20, 817, 86, 491, {1: 26})
+	assert_building_contract(world, "house", 70, 75.0, 20, 817, 86, 491, {1: 25})
 	assert_building_contract(world, "barracks", 12, 350.0, 30, 13, 82, 492, {1: 106})
 	assert_building_contract(world, "storage_pit", 103, 350.0, 30, 515, 82, 492, {1: 102})
 	assert_building_contract(world, "town_center", 109, 600.0, 60, 598, 82, 492, {1: 170})
@@ -235,7 +235,7 @@ func verify_government_center_pipeline(catalog) -> void:
 	assert_equal(source.get("production", {}).get("creation_time"), 60, "Government Center uses original 60 second construction time")
 	assert_equal(source.get("graphics", {}).get("idle"), 861, "Government Center uses Roman expansion graphic 861")
 	assert_equal(source.get("production", {}).get("research_id"), 33, "Government Center keeps original completion technology 33")
-	assert_equal(world.building_cost("government_center", 1), {1: 149}, "Roman building discount applies to Government Center 175 wood cost")
+	assert_equal(world.building_cost("government_center", 1), {1: 148}, "Roman building discount applies to Government Center 175 wood cost")
 
 	var wood_before: int = world.get_resource_amount(1, 1)
 	var build_command = Commands.BuildCommand.new(controller.tick_index, [int(worker["id"])], "government_center", government_position)
@@ -247,7 +247,7 @@ func verify_government_center_pipeline(catalog) -> void:
 	if candidates.is_empty():
 		return
 	var government: Dictionary = candidates[0]
-	assert_equal(world.get_resource_amount(1, 1), wood_before - 149, "Government Center reserves discounted Roman wood cost")
+	assert_equal(world.get_resource_amount(1, 1), wood_before - 148, "Government Center reserves discounted Roman wood cost")
 	assert_equal(government.get("state"), "foundation", "Government Center begins as ordinary foundation")
 	assert_equal(catalog.building_frame_info(government).get("graphic_id"), 82, "Government Center construction uses original 3x3 construction graphic")
 	advance_until(controller, func(): return String(government.get("state", "")) == "complete", 2600)

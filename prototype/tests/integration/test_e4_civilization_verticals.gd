@@ -136,7 +136,7 @@ func verify_signature_cost(world, source: Dictionary, bonus: Dictionary, kind: S
 	elif String(bonus.get("operator", "")) == "set":
 		expected = float(bonus.get("value", source_cost))
 	var actual := int(world.unit_resource_cost(kind, 1).get(resource_type_id, -1))
-	assert_equal(actual, maxi(0, roundi(expected)), "%s signature production cost is active in runtime" % context)
+	assert_equal(actual, maxi(0, int(expected)), "%s signature production cost is active in runtime" % context)
 
 
 func source_field_value(source: Dictionary, field: String) -> float:

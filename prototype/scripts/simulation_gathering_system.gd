@@ -501,6 +501,13 @@ func gather(resource_id: int, worker: Dictionary) -> float:
 		return 0.0
 	var available := float(amount_before) - float(resource.get("fraction_harvested", 0.0))
 	var taken := minf(1.0, minf(available, remaining_capacity / yield_factor))
+	if String(resource.get("kind", "")) == "farm":
+		var ripe := ripe_farm_food(resource, available)
+		taken = minf(taken, ripe)
+		if taken <= 0.0:
+			return 0.0
+		simulation_world.set_entity_field(resource, "farm_ripe_food", ripe - taken)
+		simulation_world.set_entity_field(resource, "farm_growth_time", simulation_world.victory_system.elapsed_seconds)
 	var amount := taken * yield_factor
 	var left := maxf(0.0, available - taken)
 	var remaining := ceili(snappedf(left, 0.000001))
@@ -522,6 +529,21 @@ func gather(resource_id: int, worker: Dictionary) -> float:
 	simulation_world.update_resource_state(resource)
 	EntityComponents.sync_resource_carrier(worker)
 	return amount
+
+
+func ripe_farm_food(farm: Dictionary, remaining: float) -> float:
+	var source: Dictionary = world.object_record_by_id(int(farm.get("source_unit_id", 50)), int(farm.get("team", 0)))
+	var buffer_limit := minf(remaining, float(source.get("resources", {}).get("capacity", 15)))
+	if not farm.has("farm_growth_time"):
+		# Older saves recorded the unharvested total without a growth timestamp.
+		return buffer_limit
+	var elapsed := maxf(0.0, float(world.victory_system.elapsed_seconds) - float(farm.farm_growth_time))
+	var rate := float(farm.get("components", {}).get("worker", {}).get("work_rate", source.get("work_rate", 0.4)))
+	for command in source.get("commands", []):
+		if int(command.get("type", -1)) == 21:
+			rate *= float(command.get("work_value1", 1.0))
+			break
+	return clampf(float(farm.get("farm_ripe_food", 0.0)) + elapsed * rate, 0.0, buffer_limit)
 
 
 func chop_tree(tree: Dictionary, worker: Dictionary) -> void:
