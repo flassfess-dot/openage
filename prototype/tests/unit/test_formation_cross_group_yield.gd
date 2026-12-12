@@ -1,8 +1,7 @@
 extends SceneTree
 
-# Regression R8: the formation yield gives right-of-way to a stuck friendly unit
-# from ANOTHER group with a lower id (head-on gate deadlock resolution), while
-# still ignoring enemies and higher-id units.
+# R8: local backsteps resolve traffic inside one roster. Opposing rosters
+# cooperate through a passing place (integration/test_two_groups_gate.gd).
 
 const SimulationWorld := preload("res://scripts/simulation_world.gd")
 var failures: Array[String] = []
@@ -17,17 +16,19 @@ func _initialize() -> void:
 	var cross_group_blocker := make_unit(5, 1, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 1)
 	cross_group_blocker["stuck_ticks"] = 8
 	var velocity = movement._formation_yield_velocity_script(unit, [cross_group_blocker], 0.05)
-	assert_true(velocity != null, "R8: yields to a stuck friendly lower-id unit from another group")
+	assert_true(velocity == null, "R8: a lower entity id cannot reverse group right-of-way")
+	cross_group_blocker["formation_group_id"] = 2
+	assert_true(movement._formation_yield_velocity_script(unit, [cross_group_blocker], 0.05) != null, "R8: lower-id members still get a local backstep")
 	# A higher-id friendly unit does not get right-of-way over this unit.
-	var higher := make_unit(20, 1, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 1)
+	var higher := make_unit(20, 1, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 2)
 	higher["stuck_ticks"] = 8
 	assert_true(movement._formation_yield_velocity_script(unit, [higher], 0.05) == null, "R8: does not yield to a higher-id unit")
 	# An enemy never gets right-of-way.
-	var enemy := make_unit(3, 2, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 1)
+	var enemy := make_unit(3, 2, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 2)
 	enemy["stuck_ticks"] = 8
 	assert_true(movement._formation_yield_velocity_script(unit, [enemy], 0.05) == null, "R8: does not yield to an enemy")
 	# A non-stuck friendly unit is not a yield trigger.
-	var moving := make_unit(4, 1, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 1)
+	var moving := make_unit(4, 1, Vector2(15.8, 15.0), Vector2(10.0, 15.0), 2)
 	moving["stuck_ticks"] = 0
 	assert_true(movement._formation_yield_velocity_script(unit, [moving], 0.05) == null, "R8: does not yield to a freely moving unit")
 	world.task_coordinator.shutdown()

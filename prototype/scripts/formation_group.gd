@@ -15,11 +15,12 @@ var slots: Array = []
 var assignments: Dictionary = {}
 var state: String = "ASSEMBLE"
 var state_ticks: int = 0
+var hold_until_tick: int = -1
 var lifecycle_revision: int = 0
 var last_transition_reason: String = "created"
 var slot_constraint_mode: String = "soft"
 var maximum_slot_error: float = INF
-var policy: Dictionary = {"orientation": "route", "cohesion": "soft", "engagement": "release"}
+var policy: Dictionary = {"orientation": "route"}
 var engagement_forward: Vector2 = Vector2.ZERO
 var route: Array[Vector2] = []
 var corridor_modes: Array[String] = []
@@ -61,9 +62,16 @@ func assign_units(units: Array, previous_assignments: Dictionary = {}) -> void:
 
 
 func slot_for(entity_id: int) -> Dictionary:
-	if not assignments.has(entity_id):
-		return {}
-	return slots[int(assignments[entity_id])]
+	var index := int(assignments.get(entity_id, -1))
+	return slots[index] if index >= 0 and index < slots.size() else {}
+
+
+func set_reserved_home(slot: Dictionary, position: Vector2) -> void:
+	if slot["world"] == position: return
+	var axis: Vector2 = slot.get("forward", forward)
+	var offset := position - anchor
+	slot["world"] = position
+	slot["local"] = Vector2(offset.dot(Vector2(axis.y, -axis.x)), offset.dot(axis))
 
 
 func exchange_assignments(first_id: int, second_id: int) -> void:

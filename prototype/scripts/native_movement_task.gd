@@ -8,5 +8,5 @@ var kernel
 func run(input: Dictionary) -> Dictionary:
 	var results: Array = []
 	for request in input["requests"]:
-		results.append(kernel.calculate_movement(int(request["id"]), request["target"], float(request["speed"]), float(request["scale"]), float(request["delta"])))
+		results.append(kernel.calculate_movement_from(int(request["id"]), request["pos"], request["target"], float(request["speed"]), float(request["scale"]), float(request["delta"])))
 	return {"results": results}

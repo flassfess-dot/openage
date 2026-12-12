@@ -59,6 +59,7 @@ void RoRPathKernel::_bind_methods() {
     ClassDB::bind_method(D_METHOD("release_movement_snapshot"), &RoRPathKernel::release_movement_snapshot);
     ClassDB::bind_method(D_METHOD("share_movement_snapshot", "source"), &RoRPathKernel::share_movement_snapshot);
     ClassDB::bind_method(D_METHOD("calculate_movement", "unit_id", "target", "speed", "cohesion_scale", "delta"), &RoRPathKernel::calculate_movement);
+    ClassDB::bind_method(D_METHOD("calculate_movement_from", "unit_id", "position", "target", "speed", "cohesion_scale", "delta"), &RoRPathKernel::calculate_movement_from);
     ClassDB::bind_method(D_METHOD("get_revision"), &RoRPathKernel::get_revision);
     ClassDB::bind_method(D_METHOD("get_walkability_version"), &RoRPathKernel::get_walkability_version);
     ClassDB::bind_method(D_METHOD("get_connectivity_rebuild_count"), &RoRPathKernel::get_connectivity_rebuild_count);
@@ -452,6 +453,14 @@ void RoRPathKernel::share_movement_snapshot(const Ref<RoRPathKernel> &source) {
 }
 
 Vector4 RoRPathKernel::calculate_movement(int32_t unit_id, const Vector2 &target, double speed, double cohesion_scale, double delta) const {
+    return movement_at(unit_id, nullptr, target, speed, cohesion_scale, delta);
+}
+
+Vector4 RoRPathKernel::calculate_movement_from(int32_t unit_id, const Vector2 &position, const Vector2 &target, double speed, double cohesion_scale, double delta) const {
+    return movement_at(unit_id, &position, target, speed, cohesion_scale, delta);
+}
+
+Vector4 RoRPathKernel::movement_at(int32_t unit_id, const Vector2 *origin, const Vector2 &target, double speed, double cohesion_scale, double delta) const {
     // One scratch vector per executing thread. Private movement contexts
     // retain immutable generations while the owner updates its own snapshot.
     thread_local std::vector<int32_t> movement_candidates_;
@@ -460,7 +469,7 @@ Vector4 RoRPathKernel::calculate_movement(int32_t unit_id, const Vector2 &target
         return Vector4(0.0, 0.0, -1.0, 0.0);
     }
     const int32_t own_index = own_entry->second;
-    const Vector2 position = movement_->positions[static_cast<size_t>(own_index)];
+    const Vector2 position = origin ? *origin : movement_->positions[static_cast<size_t>(own_index)];
     const Vector2 difference = target - position;
     const double resolved_speed = std::max(0.0, speed * cohesion_scale);
     const Vector2 desired = difference.length_squared() > 0.000001 ? difference.normalized() * resolved_speed : Vector2();

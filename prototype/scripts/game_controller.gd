@@ -1212,7 +1212,7 @@ func _assign_formation(selected: Array, anchor: Vector2, formation_name: String,
 		formation_probe_started = Time.get_ticks_usec()
 	formation_groups[group.group_id] = group
 	var member_waypoint_sets := FormationCorridor.member_waypoint_sets(corridor_plan, ordered.size(), formation_name, group.spacing, forward)
-	var route_envelope := _formation_route_envelope(ordered, member_waypoint_sets)
+	var route_envelope := _formation_route_envelope(ordered, member_waypoint_sets, group.assignments)
 	var prevalidated_direct_routes := bool(route_envelope.get("open", false))
 	var intent_microseconds := 0
 	var route_microseconds := 0
@@ -1248,12 +1248,7 @@ func _assign_formation(selected: Array, anchor: Vector2, formation_name: String,
 			member_started = Time.get_ticks_usec()
 		if simulation_world.assign_unit_waypoints(unit, member_waypoints, assigned_slot["world"], prevalidated_direct_routes, route_envelope):
 			simulation_world.set_entity_field(unit, "formation_home", unit["destination"])
-			assigned_slot["world"] = unit["destination"]
-			# Keep the local basis in sync with the reserved world position so
-			# role costs / retention (local) and distance / FSM (world) agree.
-			var slot_offset: Vector2 = Vector2(unit["destination"]) - group.anchor
-			var slot_right := Vector2(group.forward.y, -group.forward.x)
-			assigned_slot["local"] = Vector2(slot_offset.dot(slot_right), slot_offset.dot(group.forward))
+			group.set_reserved_home(assigned_slot, unit["destination"])
 			resolved_count += 1
 		if performance_probe != null: route_microseconds += Time.get_ticks_usec() - member_started
 	if performance_probe != null:
@@ -1273,16 +1268,24 @@ func update_formation_group_members(group_id: int, requested_member_ids: Array[i
 	var affected_groups: Dictionary = {}
 	for member_id in requested_member_ids:
 		requested[int(member_id)] = true
-	for unit in simulation_world.get_units():
-		var current_group_id := int(unit.get("formation_group_id", -1))
-		if current_group_id == group_id and not requested.has(int(unit["id"])):
+	for member_id in formation_groups[group_id].member_ids:
+		if requested.has(member_id): continue
+		var unit = simulation_world.find_unit(member_id)
+		if unit != null and int(unit.get("formation_group_id", -1)) == group_id:
 			_clear_unit_formation(unit)
-		elif requested.has(int(unit["id"])) and float(unit.get("hp", 0.0)) > 0.0:
-			if current_group_id >= 0 and current_group_id != group_id:
-				affected_groups[current_group_id] = true
-			simulation_world.set_entity_field(unit, "formation_group_id", group_id)
-	_reconcile_formation_group(group_id, requested_member_ids)
-	for affected_group_id in affected_groups.keys():
+	var new_ids: Array = requested.keys()
+	new_ids.sort()
+	for member_id in new_ids:
+		var unit = simulation_world.find_unit(member_id)
+		if unit == null or float(unit.get("hp", 0.0)) <= 0.0: continue
+		var current_group_id := int(unit.get("formation_group_id", -1))
+		if current_group_id >= 0 and current_group_id != group_id:
+			affected_groups[current_group_id] = true
+		simulation_world.set_entity_field(unit, "formation_group_id", group_id)
+	_reconcile_formation_group(group_id, new_ids)
+	var old_ids: Array = affected_groups.keys()
+	old_ids.sort()
+	for affected_group_id in old_ids:
 		_reconcile_formation_group(int(affected_group_id))
 
 func reconcile_formation_groups() -> void:
@@ -1315,14 +1318,20 @@ func _reconcile_formation_group(group_id: int, requested_member_ids: Variant = n
 		formation_groups.erase(group_id)
 		return
 	var current_ids: Array[int] = []
+	var occupied := {}
+	var valid_slots := true
 	for unit in members:
 		current_ids.append(int(unit["id"]))
-	if current_ids == group.member_ids:
+		var slot_index := int(group.assignments.get(unit["id"], -1))
+		if slot_index < 0 or slot_index >= group.slots.size() or occupied.has(slot_index):
+			valid_slots = false
+		occupied[slot_index] = true
+	if valid_slots and current_ids == group.member_ids:
 		_update_group_lifecycle(group, members)
 		return
 	# Casualties and detached members leave holes until the next explicit march
 	# or reform. Surviving routes and occupied slots remain stable during combat.
-	if current_ids.all(func(id): return group.assignments.has(id)):
+	if valid_slots:
 		var retained: Dictionary = {}
 		for id in current_ids: retained[id] = true
 		for id in group.member_ids:
@@ -1341,6 +1350,11 @@ func _reconcile_formation_group(group_id: int, requested_member_ids: Variant = n
 			old_local_by_unit[unit_id] = Vector2(group.slots[old_slot_index]["local"])
 	group.member_ids = current_ids
 	group.rebuild_slots()
+	var center := Vector2.ZERO
+	for unit in members:
+		center += unit["pos"]
+	center /= float(members.size())
+	var corridor_plan := _configure_group_route(group, members, center)
 	var remapped_assignments: Dictionary = {}
 	for unit_id in old_local_by_unit:
 		var old_local: Vector2 = old_local_by_unit[unit_id]
@@ -1354,11 +1368,6 @@ func _reconcile_formation_group(group_id: int, requested_member_ids: Variant = n
 		if best_index >= 0:
 			remapped_assignments[unit_id] = best_index
 	group.assign_units(members, remapped_assignments)
-	var center := Vector2.ZERO
-	for unit in members:
-		center += unit["pos"]
-	center /= float(members.size())
-	var corridor_plan := _configure_group_route(group, members, center)
 	var formation_facing: int = simulation_world.facing_for_vector(group.forward)
 	var member_waypoint_sets := FormationCorridor.member_waypoint_sets(corridor_plan, members.size(), group.formation_type, group.spacing, group.forward)
 	for unit in members: simulation_world.release_unit_destination(unit)
@@ -1375,7 +1384,9 @@ func _reconcile_formation_group(group_id: int, requested_member_ids: Variant = n
 			var slot_index := int(assigned_slot["slot_id"])
 			if slot_index < member_waypoint_sets.size():
 				member_waypoints.assign(member_waypoint_sets[slot_index])
-			simulation_world.assign_unit_waypoints(unit, member_waypoints, assigned_slot["world"])
+			if simulation_world.assign_unit_waypoints(unit, member_waypoints, assigned_slot["world"]):
+				group.set_reserved_home(assigned_slot, unit["destination"])
+				simulation_world.set_entity_field(unit, "formation_home", unit["destination"])
 	_update_group_lifecycle(group, members)
 
 
@@ -1388,7 +1399,7 @@ func _update_group_lifecycle(group, members: Array) -> void:
 			stranded.append(unit)
 	if not stranded.is_empty():
 		simulation_world.movement_system.resume_failed_formation_members(group, stranded)
-	var transition: Dictionary = FormationLifecycle.evaluate(group, members, Callable(simulation_world, "find_combat_target"))
+	var transition: Dictionary = FormationLifecycle.evaluate(group, members, tick_index, Callable(simulation_world, "find_combat_target"))
 	# Apply per-unit slot modes AFTER evaluate so the freshly computed group
 	# constraint reaches members on the transition tick itself. REFORM holds
 	# slots strictly ("hard"), disabling the shared-motion fast path so members
@@ -1526,7 +1537,7 @@ func _configure_group_route(group, members: Array, start_center: Vector2) -> Dic
 	return corridor_plan
 
 
-func _formation_route_envelope(members: Array, waypoint_sets: Array) -> Dictionary:
+func _formation_route_envelope(members: Array, waypoint_sets: Array, assignments: Dictionary) -> Dictionary:
 	if members.is_empty() or waypoint_sets.size() != members.size():
 		return {"open": false}
 	var movement_domain := String(members[0].get("movement_domain", "land"))
@@ -1547,7 +1558,8 @@ func _formation_route_envelope(members: Array, waypoint_sets: Array) -> Dictiona
 		for waypoint in waypoints:
 			minimum = Vector2(minf(minimum.x, waypoint.x), minf(minimum.y, waypoint.y))
 			maximum = Vector2(maxf(maximum.x, waypoint.x), maxf(maximum.y, waypoint.y))
-	var open: bool = true
+	var open: bool = simulation_world.navigation_grid.is_world_rect_walkable_for(minimum, maximum, maximum_radius, movement_domain, restriction_id)
+	var rectangle_open := open
 	# Prove openness per path segment for straight open marches: a long diagonal
 	# move across open terrain stays a valid open envelope even when scattered
 	# obstacles sit inside the bounding box but off every member's actual line.
@@ -1558,21 +1570,20 @@ func _formation_route_envelope(members: Array, waypoint_sets: Array) -> Dictiona
 		if waypoints.size() > 1:
 			has_intermediate_gates = true
 			break
-	if has_intermediate_gates:
-		open = simulation_world.navigation_grid.is_world_rect_walkable_for(minimum, maximum, maximum_radius, movement_domain, restriction_id)
-	else:
+	if not open and not has_intermediate_gates:
 		# Straight open march: prove the swept path strip itself, not its bounding
 		# box. A diagonal line's box spans far-off corners; obstacles there must
 		# not reject an otherwise clear march and disable cohesion.
-		for member_index in range(members.size()):
-			var member: Dictionary = members[member_index]
+		open = true
+		for member in members:
 			var cursor: Vector2 = member.get("pos", Vector2.ZERO)
-			var point: Vector2 = waypoint_sets[member_index][0]
+			var point: Vector2 = waypoint_sets[int(assignments[member["id"]])][0]
 			if not simulation_world.navigation_grid.is_segment_walkable_for(cursor, point, maximum_radius, movement_domain, restriction_id):
 				open = false
 				break
 	return {
 		"open": open,
+		"rectangle_open": rectangle_open,
 		"minimum": minimum,
 		"maximum": maximum,
 		"grid_revision": simulation_world.navigation_grid.revision,
@@ -1729,6 +1740,7 @@ func _run_fixed_tick_internal(player_team: int, enemy_team: int) -> bool:
 		local_command_inbox.receive_on_owner(self, player_team)
 	_inject_replay_commands_for_current_tick()
 	tick_index += 1
+	simulation_world.simulation_tick = tick_index
 	if simulation_world.field_service_enabled: simulation_world.expedition_field.clock_tick = tick_index
 	if simulation_world.get("match_statistics") != null:
 		simulation_world.match_statistics.begin(simulation_world, tick_index - 1)

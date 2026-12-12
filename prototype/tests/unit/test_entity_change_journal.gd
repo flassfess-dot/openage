@@ -3,6 +3,7 @@ const Journal := preload("res://scripts/entity_change_journal.gd")
 const Probe := preload("res://scripts/performance_probe.gd")
 var failures: Array[String] = []
 func _initialize() -> void:
+	check_native_motion_masks()
 	var journal := Journal.new()
 	journal.mark(7, Journal.ALL)
 	journal.flush()
@@ -58,3 +59,23 @@ func _initialize() -> void:
 	quit(0 if failures.is_empty() else 1)
 func check(value: bool, message: String) -> void:
 	if not value: failures.append(message)
+
+
+func check_native_motion_masks() -> void:
+	if not ClassDB.class_exists("RoRReadModelKernel"): return
+	var kernel = ClassDB.instantiate("RoRReadModelKernel")
+	var actor := {"pos": Vector2(2, 2), "target": Vector2(4, 2), "desired_velocity": Vector2.ZERO, "actual_velocity": Vector2.ZERO, "elevation": 0.0}
+	for velocities in [[Vector2.RIGHT, Vector2.ZERO], [Vector2.RIGHT, Vector2.RIGHT], [Vector2.DOWN, Vector2.DOWN], [Vector2.DOWN, Vector2.DOWN]]:
+		var before := actor.duplicate()
+		var mask: int = kernel.set_motion_velocities(actor, velocities[0], velocities[1])
+		check(mask == changed_mask(before, actor), "native velocity publication matches script field masks")
+	var before := actor.duplicate()
+	var mask: int = kernel.integrate_unit_motion(actor, 0.05, Vector2i(16, 16), {}, "local_obstacle")
+	check(mask == changed_mask(before, actor), "native pose, facing and diagnostics publish the same union as script")
+
+
+func changed_mask(before: Dictionary, after: Dictionary) -> int:
+	var mask := 0
+	for field in after:
+		if before.get(field) != after[field]: mask |= Journal.field_mask(field)
+	return mask

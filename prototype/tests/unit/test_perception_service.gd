@@ -52,6 +52,14 @@ func test_ranking_is_stable_and_spreads_attackers() -> void:
 	threat["pos"] = other_military["pos"]
 	var stable := service.query(observer, [other_military, threat], {"range": 6.0})
 	assert_equal(stable.map(func(item): return int(item["entity_id"])), [31, 32], "entity ID is the final deterministic tie break")
+	# Three finite distances that used to form overlapping approximate ties.
+	# The nearest target must win in every candidate iteration order.
+	var a := entity(33, 2, Vector2(5, 0), ["military"])
+	var b := entity(32, 2, Vector2(5.00002, 0), ["military"])
+	var c := entity(31, 2, Vector2(5.00004, 0), ["military"])
+	for candidates in [[a, b, c], [c, a, b], [c, b, a]]:
+		var rows := service.query(observer, candidates, {"range": 6})
+		assert_equal(rows.map(func(item): return item.entity_id), [33, 32, 31], "close distances keep a transitive order")
 
 
 func entity(id: int, team: int, position: Vector2, tags: Array) -> Dictionary:

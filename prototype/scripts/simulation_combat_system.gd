@@ -125,6 +125,7 @@ func assign_command_attack(selected: Array, target_id: int, policy: Dictionary =
 			world.set_entity_field(unit, "combat_resume", {})
 			world.set_entity_field(unit, "combat_pursuit", not huntable and not static_attacker)
 		world.set_entity_field(unit, "combat_unseen_ticks", 0)
+		unit.erase("combat_target_memory")
 		world.release_resource_approach_slot(unit)
 		world.release_building_approach_slot(unit)
 		world.set_entity_field(unit, "gather_stage", "none")
@@ -234,6 +235,8 @@ func _attack_slot_is_free(unit: Dictionary, target: Dictionary, point: Vector2, 
 func finish_combat(unit: Dictionary, reason: String = "target_unavailable") -> void:
 	var completed_target_id := int(unit.get("target_id", -1))
 	var completed_target: Variant = world.find_combat_target(completed_target_id)
+	if bool(unit.get("attack_autonomous", false)) and completed_target_id >= 0 and reason in ["target_lost", "leash_exceeded", "stand_ground_range"]:
+		world.set_entity_field(unit, "combat_target_memory", {"target_id": completed_target_id, "until_tick": world.simulation_tick + CombatRules.TARGET_MEMORY_TICKS})
 	var waiting_for_carcass: bool = world.entity_is_worker(unit) and int(unit.get("pending_hunt_target_id", -1)) == completed_target_id and completed_target != null and float(completed_target.get("hp", 0.0)) <= 0.0
 	var resume: Dictionary = unit.get("combat_resume", {}).duplicate(true)
 	world.complete_entity_order(unit, reason)
@@ -303,6 +306,11 @@ func finish_combat(unit: Dictionary, reason: String = "target_unavailable") -> v
 			assigned = world.assign_unit_waypoints(unit, corridor, formation_home)
 		else:
 			assigned = world.assign_unit_destination(unit, formation_home)
+		if assigned and group != null:
+			var slot: Dictionary = group.slot_for(int(unit["id"]))
+			if not slot.is_empty():
+				group.set_reserved_home(slot, unit["destination"])
+				world.set_entity_field(unit, "formation_home", unit["destination"])
 		if not assigned:
 			world.restore_formation_facing(unit)
 	elif String(resume.get("task", "")) in ["move", "attack_move"] and resume.get("destination") is Vector2:
@@ -371,8 +379,8 @@ func update_static_combatants(delta: float, player_team: int) -> void:
 				world.finish_combat(building)
 			elif world.are_teams_allied(int(building.get("team", 0)), int(target.get("team", 0))):
 				world.finish_combat(building, "target_became_allied")
-			elif bool(building.get("attack_autonomous", false)) and not world.is_entity_visible_to(int(building.get("team", 0)), target):
-				world.finish_combat(building, "target_lost")
+			elif _wait_for_hidden_target(building, target):
+				pass
 			elif not CombatRules.is_in_range(building, target):
 				world.finish_combat(building, "stand_ground_range")
 			else:
@@ -435,17 +443,18 @@ func _advance_ground_attack_order(unit: Dictionary, delta: float, result: Dictio
 			result["animation_state"] = AnimationController.ATTACK_RECOVER
 
 
-func _autonomous_target_visible(unit: Dictionary, enemy: Dictionary) -> bool:
-	# The per-tick order pass owns the fog grace counter; awareness validation
-	# (script and native) only reads it. A briefly fogged target stays engaged
-	# instead of triggering an immediate reacquire on visibility flicker.
+func _wait_for_hidden_target(unit: Dictionary, enemy: Dictionary) -> bool:
+	if not bool(unit.get("attack_autonomous", false)):
+		return false
 	if world.is_entity_visible_to(int(unit.get("team", 0)), enemy):
 		if int(unit.get("combat_unseen_ticks", 0)) != 0:
 			world.set_entity_field(unit, "combat_unseen_ticks", 0)
-		return true
+		return false
 	var unseen := int(unit.get("combat_unseen_ticks", 0)) + 1
 	world.set_entity_field(unit, "combat_unseen_ticks", unseen)
-	return unseen <= CombatRules.VISIBILITY_GRACE_TICKS
+	if unseen > CombatRules.VISIBILITY_GRACE_TICKS:
+		world.finish_combat(unit, "target_lost")
+	return true
 
 
 func _advance_target_attack_order(unit: Dictionary, delta: float, result: Dictionary) -> void:
@@ -455,8 +464,8 @@ func _advance_target_attack_order(unit: Dictionary, delta: float, result: Dictio
 		simulation_world.finish_combat(unit)
 	elif simulation_world.are_teams_allied(int(unit.get("team", 0)), int(enemy.get("team", 0))):
 		simulation_world.finish_combat(unit, "target_became_allied")
-	elif bool(unit.get("attack_autonomous", false)) and not _autonomous_target_visible(unit, enemy):
-		simulation_world.finish_combat(unit, "target_lost")
+	elif _wait_for_hidden_target(unit, enemy):
+		return
 	elif not bool(unit.get("combat_pursuit", false)) and String(unit.get("stance", "passive")) == "stand_ground" and not CombatRules.is_in_range(unit, enemy):
 		simulation_world.finish_combat(unit, "stand_ground_range")
 	elif bool(unit.get("attack_autonomous", false)) and Vector2(unit.get("combat_leash_origin", unit.get("pos", Vector2.ZERO))).distance_to(Vector2(enemy.get("pos", Vector2.ZERO))) > float(unit.get("chase_range", 0.0)) + 0.0001:

@@ -491,7 +491,7 @@ func _prepare_native_movement_batch(units: Array, delta: float, coordinator, exc
 			continue
 		var kernel = native_shared_movement_kernel if native_shared_movement_kernel != null else native_movement_kernels_by_unit_id.get(unit_id)
 		# Older extensions keep the safe owner-thread calculation.
-		if kernel == null or not kernel.has_method("create_movement_context"):
+		if kernel == null or not kernel.has_method("create_movement_context") or not kernel.has_method("calculate_movement_from"):
 			continue
 		var key: int = kernel.get_instance_id()
 		if not groups.has(key):
@@ -564,6 +564,8 @@ func calculate_native_movement(unit: Dictionary, target: Vector2, delta: float) 
 		kernel = native_movement_kernels_by_unit_id.get(int(unit["id"]))
 	if kernel == null:
 		return Vector4(0.0, 0.0, -1.0, 0.0)
+	if kernel.has_method("calculate_movement_from"):
+		return kernel.calculate_movement_from(int(unit["id"]), unit["pos"], target, float(unit["speed"]), float(unit["cohesion_speed_scale"]), delta)
 	return kernel.calculate_movement(
 		int(unit["id"]),
 		target,
@@ -847,7 +849,7 @@ func _sync_route_revision() -> void:
 				changed_rect = Rect2i(cell, Vector2i.ONE)
 				first = false
 			else:
-				changed_rect = changed_rect.expand(cell)
+				changed_rect = changed_rect.merge(Rect2i(cell, Vector2i.ONE))
 			changed_blocks[Vector2i(cell.x >> 2, cell.y >> 2)] = true
 	for name in ["world", "cells", "smooth"]:
 		var bucket := _geometry_bucket(name)
@@ -859,8 +861,9 @@ func _sync_route_revision() -> void:
 				var bounds: Rect2i = record["bounds"]
 				if not bounds.intersects(changed_rect):
 					continue
-				var block_minimum := Vector2i(bounds.position.x >> 2, bounds.position.y >> 2)
-				var block_maximum := Vector2i((bounds.position.x + bounds.size.x) >> 2, (bounds.position.y + bounds.size.y) >> 2)
+				var overlap := bounds.intersection(changed_rect)
+				var block_minimum := Vector2i(overlap.position.x >> 2, overlap.position.y >> 2)
+				var block_maximum := Vector2i((overlap.end.x - 1) >> 2, (overlap.end.y - 1) >> 2)
 				var block_hit := false
 				for by in range(block_minimum.y, block_maximum.y + 1):
 					for bx in range(block_minimum.x, block_maximum.x + 1):
@@ -932,10 +935,9 @@ func _cell_key(start: Vector2i, goal: Vector2i, domain: String, restriction: int
 
 
 func _world_key(start: Vector2, goal: Vector2, domain: String, restriction: int, radius: float) -> String:
-	# World coordinates are float32 (Vector2); nine decimals separate every
-	# distinct float32 value at map scale, so goals closer than 1e-4 no longer
-	# share a route built for a different exact endpoint.
-	return "%s:%d:%.8f:%d:%d:%d:%d:%.9f:%.9f:%.9f:%.9f" % [domain, restriction, radius, floori(start.x), floori(start.y), floori(goal.x), floori(goal.y), start.x, start.y, goal.x, goal.y]
+	# Preserve distinct Vector2 endpoints even where decimal rounding collapses
+	# adjacent coordinates near the origin.
+	return "%s:%d:%.8f:%s" % [domain, restriction, radius, PackedVector2Array([start, goal]).to_byte_array().hex_encode()]
 
 
 func find_cell_path(start: Vector2i, goal: Vector2i, movement_domain: String = "land", restriction_id: int = -1, clearance_radius: float = 0.0) -> Array[Vector2i]:
@@ -1294,7 +1296,7 @@ func smooth_cells(path: Array[Vector2i], movement_domain: String = "land", restr
 	while anchor < path.size() - 1:
 		var furthest := anchor + 1
 		for candidate in range(path.size() - 1, anchor, -1):
-			if line_walkable(path[anchor], path[candidate], movement_domain, restriction_id, clearance_radius):
+			if has_direct_cell_path(path[anchor], path[candidate], movement_domain, restriction_id, clearance_radius):
 				furthest = candidate
 				break
 		result.append(path[furthest])

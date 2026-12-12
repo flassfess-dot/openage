@@ -10,12 +10,12 @@ const SHARED_DISPLACEMENT_TOLERANCE: float = 0.04
 const SHARED_SPEED_TOLERANCE: float = 0.0001
 
 
-static func update(units: Array) -> void:
+static func update(units: Array, has_external_unit_in_bounds: Callable = Callable(), envelopes: Dictionary = {}, grid_revision: int = -1) -> void:
 	var groups: Dictionary = {}
-	var ungrouped_units: Array = []
 	var maximum_unit_radius := 0.0
 	var maximum_unit_clearance := 0.0
 	for unit in units:
+		unit.erase("formation_steering_target")
 		unit["cohesion_speed_scale"] = 1.0
 		unit["formation_shared_motion"] = false
 		unit["formation_shared_isolated"] = false
@@ -26,15 +26,19 @@ static func update(units: Array) -> void:
 			continue
 		var group_id := int(unit.get("formation_group_id", -1))
 		if group_id < 0:
-			ungrouped_units.append(unit)
 			continue
 		if not groups.has(group_id):
 			groups[group_id] = []
 		groups[group_id].append(unit)
 	for members in groups.values():
-		_update_group(members)
-		_mark_shared_motion(members)
-	_mark_isolated_shared_groups(groups, ungrouped_units, maximum_unit_radius, maximum_unit_clearance)
+		_update_march(null, members, 0.0, envelopes, grid_revision)
+	if not has_external_unit_in_bounds.is_valid():
+		has_external_unit_in_bounds = func(bounds: Rect2, group_id: int) -> bool:
+			for unit in units:
+				if int(unit.get("formation_group_id", -1)) != group_id and float(unit.get("hp", 0.0)) > 0.0 and bounds.intersects(Rect2(unit["pos"], Vector2.ZERO), true):
+					return true
+			return false
+	_mark_isolated_shared_groups_spatial(groups, has_external_unit_in_bounds, maximum_unit_radius, maximum_unit_clearance)
 
 
 static func update_active_groups(
@@ -82,19 +86,32 @@ static func update_active_groups(
 	for members_value in groups.values():
 		var members: Array = members_value
 		var group = group_records[int(members[0]["formation_group_id"])]
-		var shared_speed := _prepare_shared_march(group, members, open_envelopes, grid_revision)
+		_update_march(group, members, delta, open_envelopes, grid_revision)
+	_mark_isolated_shared_groups_spatial(groups, has_external_unit_in_bounds, maximum_unit_radius, maximum_unit_clearance)
+
+
+static func _update_march(group, members: Array, delta: float, envelopes: Dictionary, grid_revision: int) -> void:
+	if group != null:
+		var shared_speed := _prepare_shared_march(group, members, envelopes, grid_revision)
 		if shared_speed > 0.0:
 			group.march_speed = shared_speed
 			group.march_anchor = group.march_anchor.move_toward(group.anchor, shared_speed * delta)
-			continue
-		for unit in members:
-			unit["cohesion_speed_scale"] = 1.0
-			unit["formation_shared_motion"] = false
-		var march_speed := _update_group(members, not _in_compressed_segment(group))
-		group.march_speed = march_speed
-		_steer_open_group(group, members, delta, open_envelopes, grid_revision)
-		_mark_shared_motion(members)
-	_mark_isolated_shared_groups_spatial(groups, has_external_unit_in_bounds, maximum_unit_radius, maximum_unit_clearance)
+			return
+	var march_center := Vector2.ZERO
+	var marchers := 0
+	for unit in members:
+		unit["cohesion_speed_scale"] = 1.0
+		unit["formation_shared_motion"] = false
+		if group != null and group.has_compression and unit["task"] in ["move", "attack_move"]:
+			march_center += Vector2(unit["pos"])
+			marchers += 1
+	if marchers > 0: group.march_anchor = march_center / float(marchers)
+	var hold_front := group == null or not _in_compressed_segment(group)
+	var speed := _update_group(members, hold_front)
+	if group != null:
+		group.march_speed = speed
+		if hold_front: _steer_open_group(group, members, delta, envelopes, grid_revision)
+	_mark_shared_motion(members, envelopes, grid_revision)
 
 
 static func _in_compressed_segment(group) -> bool:
@@ -127,9 +144,7 @@ static func _prepare_shared_march(group, members: Array, envelopes: Dictionary, 
 	var maximum_clearance := 0.0
 	var minimum_slot_distance := INF
 	for unit in members:
-		if not _eligible_for_shared_motion(unit): return 0.0
-		var envelope: Dictionary = envelopes.get(int(unit["id"]), {})
-		if envelope.is_empty() or int(envelope.get("grid_revision", -1)) != grid_revision: return 0.0
+		if not _eligible_for_shared_motion(unit, envelopes, grid_revision): return 0.0
 		var own_displacement: Vector2 = Vector2(unit["target"]) - Vector2(unit["pos"])
 		if own_displacement.distance_squared_to(displacement) > SHARED_DISPLACEMENT_TOLERANCE * SHARED_DISPLACEMENT_TOLERANCE: return 0.0
 		march_speed = minf(march_speed, float(unit["speed"]))
@@ -201,7 +216,7 @@ static func _steer_open_group(group, members: Array, delta: float, envelopes: Di
 	# A moving reference frame is safe only inside the already validated open
 	# envelope. Chokepoints retain their common corridor waypoints and collision
 	# resolution; no per-tick path queries are introduced by this steering.
-	if group.march_speed <= 0.0 or _in_compressed_segment(group): return
+	if group.march_speed <= 0.0: return
 	var moving: Array = []
 	var observed_center := Vector2.ZERO
 	for unit in members:
@@ -231,7 +246,7 @@ static func _steer_open_group(group, members: Array, delta: float, envelopes: Di
 			unit["formation_steering_target"] = target
 
 
-static func _mark_shared_motion(members: Array) -> void:
+static func _mark_shared_motion(members: Array, envelopes: Dictionary, grid_revision: int) -> void:
 	# When every member has the same remaining displacement, speed and safe slot
 	# spacing, the group can translate rigidly. Pairwise distances are invariant,
 	# so members of this group cannot collide with one another during this tick.
@@ -240,7 +255,7 @@ static func _mark_shared_motion(members: Array) -> void:
 	if members.size() < 2:
 		return
 	var first: Dictionary = members[0]
-	if not _eligible_for_shared_motion(first):
+	if not _eligible_for_shared_motion(first, envelopes, grid_revision):
 		return
 	var shared_displacement: Vector2 = first["target"] - first["pos"]
 	if shared_displacement.length_squared() <= SHARED_DISPLACEMENT_TOLERANCE * SHARED_DISPLACEMENT_TOLERANCE:
@@ -251,7 +266,7 @@ static func _mark_shared_motion(members: Array) -> void:
 	var minimum_slot_distance := float(first.get("formation_slot_capacity", 0.45)) * 2.0
 	for index in range(1, members.size()):
 		var unit: Dictionary = members[index]
-		if not _eligible_for_shared_motion(unit):
+		if not _eligible_for_shared_motion(unit, envelopes, grid_revision):
 			return
 		var displacement: Vector2 = unit["target"] - unit["pos"]
 		if displacement.distance_squared_to(shared_displacement) > SHARED_DISPLACEMENT_TOLERANCE * SHARED_DISPLACEMENT_TOLERANCE:
@@ -268,48 +283,16 @@ static func _mark_shared_motion(members: Array) -> void:
 		unit["formation_shared_motion"] = true
 
 
-static func _eligible_for_shared_motion(unit: Dictionary) -> bool:
+static func _eligible_for_shared_motion(unit: Dictionary, envelopes: Dictionary, grid_revision: int) -> bool:
+	if grid_revision >= 0:
+		var envelope: Dictionary = envelopes.get(int(unit["id"]), {})
+		if not bool(envelope.get("rectangle_open", false)) or int(envelope.get("grid_revision", -1)) != grid_revision: return false
 	return (
 		String(unit["task"]) in ["move", "attack_move"]
 		and String(unit.get("formation_slot_mode", "soft")) == "soft"
 		and int(unit["stuck_ticks"]) == 0
 		and not unit["path"].is_empty()
 	)
-
-
-static func _mark_isolated_shared_groups(groups: Dictionary, ungrouped_units: Array, maximum_unit_radius: float, maximum_unit_clearance: float) -> void:
-	# A group-level broad phase replaces hundreds of equivalent member queries
-	# while formations are far apart. The grown AABB is conservative relative to
-	# LocalMovement's exact 1.6 * (both radii + clearance) interaction threshold.
-	var bounds_by_group: Dictionary = {}
-	for group_id_value in groups.keys():
-		bounds_by_group[int(group_id_value)] = _member_bounds(groups[group_id_value])
-	for group_id_value in groups.keys():
-		var group_id := int(group_id_value)
-		var members: Array = groups[group_id]
-		if members.is_empty() or not bool(members[0]["formation_shared_motion"]):
-			continue
-		var maximum_member_radius := 0.0
-		for member in members:
-			maximum_member_radius = maxf(maximum_member_radius, float(member["footprint_radius"]))
-		var margin := 1.6 * (maximum_member_radius + maximum_unit_radius + maximum_unit_clearance)
-		var nearby_bounds: Rect2 = bounds_by_group[group_id].grow(margin)
-		var isolated := true
-		for other_group_id_value in bounds_by_group.keys():
-			var other_group_id := int(other_group_id_value)
-			if other_group_id == group_id:
-				continue
-			if nearby_bounds.intersects(bounds_by_group[other_group_id], true):
-				isolated = false
-				break
-		if isolated:
-			for candidate in ungrouped_units:
-				if nearby_bounds.has_point(Vector2(candidate["pos"])):
-					isolated = false
-					break
-		if isolated:
-			for member in members:
-				member["formation_shared_isolated"] = true
 
 
 static func _mark_isolated_shared_groups_spatial(

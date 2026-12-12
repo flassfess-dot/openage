@@ -726,6 +726,7 @@ static func restore(data: Dictionary, world, controller, repaired_crossings: Dic
 	controller.reset_timing()
 	var saved: Dictionary = data["controller"]
 	controller.tick_index = int(saved["tick"])
+	world.simulation_tick = controller.tick_index
 	if world.field_service_enabled:
 		world.expedition_field.restore(world, data["world"].get("expedition_field", {}))
 		world.expedition_field.clock_tick = controller.tick_index
@@ -737,6 +738,8 @@ static func restore(data: Dictionary, world, controller, repaired_crossings: Dic
 		members.assign(record["member_ids"])
 		var group := Formation.new(int(record["group_id"]), members, record["anchor"], record["forward"], record["formation_type"], record["spacing"])
 		_restore_fields(group, record, record.keys())
+		group.policy.erase("cohesion")
+		group.policy.erase("engagement")
 		controller.formation_groups[group.group_id] = group
 	controller.command_queue.clear()
 	var codec := Replay.new()

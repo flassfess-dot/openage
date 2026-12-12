@@ -145,7 +145,7 @@ static func _combat_rank_precedes(threat_rank: int, assigned: int, class_rank: i
 		return assigned < best_assigned
 	if class_rank != best_class_rank:
 		return class_rank < best_class_rank
-	if not is_equal_approx(distance_squared, best_distance_squared):
+	if distance_squared != best_distance_squared:
 		return distance_squared < best_distance_squared
 	return entity_id < best_id
 
@@ -154,7 +154,7 @@ static func _candidate_less(left: Dictionary, right: Dictionary) -> bool:
 	for key in ["threat_rank", "assigned_attackers", "class_rank"]:
 		if int(left[key]) != int(right[key]):
 			return int(left[key]) < int(right[key])
-	if not is_equal_approx(float(left["distance_squared"]), float(right["distance_squared"])):
+	if float(left["distance_squared"]) != float(right["distance_squared"]):
 		return float(left["distance_squared"]) < float(right["distance_squared"])
 	return int(left["entity_id"]) < int(right["entity_id"])
 

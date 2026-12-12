@@ -336,6 +336,7 @@ var victory_system := VictorySystem.new()
 var scenario_system := ScenarioSystem.new()
 var player_registry := PlayerRegistry.new()
 var simulation_seed: int = 1337
+var simulation_tick := 0
 var simulation_rng := RandomNumberGenerator.new()
 var tick_pipeline := SimulationTickPipeline.new()
 var capture_domain_events: bool = false
@@ -1577,7 +1578,7 @@ func update_units(delta: float, player_team: int, enemy_team: int) -> void:
 				navigation_grid.revision
 			)
 		elif unit_activity_registry.has_active_formation():
-			FormationCohesion.update(units)
+			FormationCohesion.update(units, Callable(self, "_has_external_formation_unit"), open_movement_envelopes_by_id, navigation_grid.revision)
 	if order_phase_probe != null:
 		order_phase_probe.observe_microseconds("simulation.unit_orders.formation_cohesion", Time.get_ticks_usec() - phase_started)
 		phase_started = Time.get_ticks_usec()

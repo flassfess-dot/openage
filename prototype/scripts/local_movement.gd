@@ -131,7 +131,7 @@ static func calculate_shared_translation_into(unit: Dictionary, target: Vector2)
 
 
 static func _inside_open_envelope(position: Vector2, envelope: Variant) -> bool:
-	if not envelope is Dictionary or not bool(envelope.get("open", false)):
+	if not envelope is Dictionary or not bool(envelope.get("open", false)) or not bool(envelope.get("rectangle_open", false)):
 		return false
 	var minimum: Vector2 = envelope.get("minimum", Vector2(INF, INF))
 	var maximum: Vector2 = envelope.get("maximum", Vector2(-INF, -INF))

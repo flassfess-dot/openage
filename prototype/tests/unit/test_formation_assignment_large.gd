@@ -59,17 +59,27 @@ func check_large_assignment(count: int, formation_type: String) -> void:
 		assert_true(slot_id >= 0 and slot_id < slots.size(), "R14: member %s has a valid slot" % unit["id"])
 		assert_true(not used.has(slot_id), "R14: slot %d unique (%d/%s)" % [slot_id, count, formation_type])
 		used[slot_id] = true
-	# Determinism: a second identical call yields the identical assignment.
-	var again := Assignment.assign(make_units(count), make_slots(count, formation_type), {})
+	if formation_type == Geometry.LINE:
+		var rear_melee := INF
+		var front_archer := -INF
+		for unit in units:
+			var depth := Vector2(slots[result[unit.id]].local).y
+			if unit.kind == "swordsman": rear_melee = minf(rear_melee, depth)
+			if unit.kind == "archer": front_archer = maxf(front_archer, depth)
+		assert_true(rear_melee >= front_archer, "R14: the front line shields the archers (%d)" % count)
+	units.reverse()
+	var again := Assignment.assign(units, slots, {})
 	assert_true(again == result, "R14: %d/%s assignment is deterministic" % [count, formation_type])
 
 
 func check_more_units_than_slots() -> void:
 	var units := make_units(200)
+	units[0]["formation_role"] = "legacy_role"
 	var slots := make_slots(150, Geometry.LINE)
 	var result := Assignment.assign(units, slots, {})
 	# count = min(units, slots): every slot is filled exactly once, no crash.
 	assert_equal(result.size(), 150, "F16: more units than slots fills every slot")
+	assert_true(result.has(1), "unknown role receives the remaining slot in stable member order")
 	var used: Dictionary = {}
 	for slot_id in result.values():
 		assert_true(not used.has(int(slot_id)), "F16: slot %d unique in overflow" % int(slot_id))

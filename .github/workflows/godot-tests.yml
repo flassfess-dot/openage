@@ -1,0 +1,73 @@
+name: Godot gameplay tests
+
+on:
+  push:
+    branches: [master]
+    paths: ['prototype/**', 'native/ror_pathfinding/**', 'tools/ror-run-tests.ps1', '.github/workflows/godot-tests.yml']
+  pull_request:
+    paths: ['prototype/**', 'native/ror_pathfinding/**', 'tools/ror-run-tests.ps1', '.github/workflows/godot-tests.yml']
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run the complete suite on a Windows runner with local RoR assets
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: ${{ !inputs.full || github.ref == 'refs/heads/master' }}
+    runs-on: ${{ inputs.full && fromJSON('["self-hosted", "Windows", "X64", "ror-assets"]') || 'windows-2022' }}
+    timeout-minutes: ${{ inputs.full && 350 || 45 }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: godotengine/godot-cpp
+          ref: 507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
+          path: .tools/godot-cpp
+          persist-credentials: false
+      - name: Install Godot 4.7.2
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'godot-4.7.2.zip'
+          Invoke-WebRequest 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953') { throw 'Unexpected Godot archive hash' }
+          Expand-Archive -LiteralPath $archive -DestinationPath .tools/godot-4.7.2 -Force
+      - name: Build native simulation kernels
+        run: |
+          cmake -S native/ror_pathfinding -B .tools/native-ci -G 'Visual Studio 17 2022' -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build .tools/native-ci --config Release --target ror_pathfinding --parallel 4
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force prototype/bin | Out-Null
+          Copy-Item .tools/native-ci/bin/Release/ror_pathfinding.windows.template_release.x86_64.dll prototype/bin/
+      - name: Import licensed game data from the runner
+        if: inputs.full
+        run: ./tools/import-assets.ps1
+      - uses: actions/cache@v4
+        if: ${{ !inputs.full }}
+        with:
+          path: prototype/.godot/imported
+          key: godot-4.7.2-windows-${{ hashFiles('prototype/project.godot', 'prototype/assets/**') }}
+      - name: Import project
+        run: |
+          & ./.tools/godot-4.7.2/Godot_v4.7.2-stable_win64.exe --headless --path prototype --import | Out-Host
+          exit $LASTEXITCODE
+      - name: Test navigation and formations
+        if: ${{ !inputs.full }}
+        run: |
+          $engine = './.tools/godot-4.7.2/Godot_v4.7.2-stable_win64.exe'
+          foreach ($prefix in @('test_formation_assignment', 'test_formation_cohesion', 'test_formation_corridor', 'test_formation_lifecycle', 'test_pathfinder', 'test_threaded_movement_batches', 'test_two_groups_gate', 'test_formation_scenarios')) {
+            & $engine --headless --path prototype --script res://tests/test_suite.gd -- "--filter=$prefix" | Out-Host
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - name: Run unit, integration, scenario and golden tests
+        if: inputs.full
+        run: ./tools/ror-run-tests.ps1

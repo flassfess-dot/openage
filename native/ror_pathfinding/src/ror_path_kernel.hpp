@@ -52,6 +52,7 @@ public:
     void release_movement_snapshot();
     void share_movement_snapshot(const Ref<RoRPathKernel> &source);
     Vector4 calculate_movement(int32_t unit_id, const Vector2 &target, double speed, double cohesion_scale, double delta) const;
+    Vector4 calculate_movement_from(int32_t unit_id, const Vector2 &position, const Vector2 &target, double speed, double cohesion_scale, double delta) const;
     int64_t get_revision() const;
     int64_t get_walkability_version() const;
     int64_t get_connectivity_rebuild_count() const;
@@ -159,6 +160,7 @@ private:
         double maximum_clearance = 0.0;
     };
     std::shared_ptr<const MovementSnapshot> movement_ = std::make_shared<MovementSnapshot>();
+    Vector4 movement_at(int32_t unit_id, const Vector2 *origin, const Vector2 &target, double speed, double cohesion_scale, double delta) const;
     struct MovementEntityChange {
         Dictionary entity;
         size_t slot;

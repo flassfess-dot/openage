@@ -9,13 +9,15 @@ extends SceneTree
 const CombatAwarenessSystem := preload("res://scripts/combat_awareness_system.gd")
 const SimulationWorld := preload("res://scripts/simulation_world.gd")
 const CombatRules := preload("res://scripts/combat_rules.gd")
+const Controller := preload("res://scripts/game_controller.gd")
+const Checkpoint := preload("res://scripts/game_checkpoint.gd")
 var failures: Array[String] = []
 
 
 func _initialize() -> void:
 	test_move_retaliation_and_resume()
 	test_gather_retaliation_and_resume()
-	test_target_memory()
+	for native in [false, true]: test_target_memory(native)
 	test_visibility_grace()
 	if failures.is_empty():
 		print("Combat retaliation/memory/grace tests passed")
@@ -103,33 +105,35 @@ func test_gather_retaliation_and_resume() -> void:
 	world.task_coordinator.shutdown()
 
 
-func test_target_memory() -> void:
+func test_target_memory(native: bool) -> void:
 	var world = open_world()
+	var controller := Controller.new(world)
+	controller.tick_index = 120
+	world.simulation_tick = controller.tick_index
 	var hunter: Dictionary = world.add_unit(1, "clubman", Vector2(4.0, 4.0), false)
 	var prey: Dictionary = world.add_unit(2, "clubman", Vector2(5.0, 4.0), false)
 	var bystander: Dictionary = world.add_unit(2, "clubman", Vector2(4.4, 4.0), false)
 	configure(hunter, world, "aggressive", 6.0)
 	configure(prey, world, "passive", 6.0)
 	configure(bystander, world, "passive", 6.0)
+	world.set_entity_field(hunter, "chase_range", 3.0)
 	world.set_entity_field(hunter, "task", "attack_move")
 	world.set_entity_field(hunter, "attack_move_destination", Vector2(20.0, 4.0))
 	world.set_entity_field(hunter, "destination", Vector2(20.0, 4.0))
 	world.update_fog_of_war()
-	var awareness := CombatAwarenessSystem.new()
+	var awareness = controller.combat_awareness
+	awareness.native_awareness_enabled = native
 	awareness.compare_native_awareness = true
-	var first := awareness.collect_commands(world, 1)
+	var first: Array = awareness.collect_commands(world, 120)
 	assert_equal(first.size(), 1, "A3: attack-move acquires")
 	if first.is_empty():
 		return
 	var chosen := int(first[0].target_unit_id)
 	world.combat_system.assign_command_attack([hunter], chosen, first[0].params)
-	# Awareness observes the engaged state on its own tick before the combat
-	# ends, exactly as the per-tick production cadence does.
-	awareness.collect_commands(world, 2)
-	# The chosen target kites beyond the leash; the attack ends unfinished.
+	# The fight ends between two awareness scans, while the target is visible.
 	var chosen_unit: Dictionary = prey if chosen == int(prey["id"]) else bystander
 	var other_unit: Dictionary = bystander if chosen == int(prey["id"]) else prey
-	world.set_entity_field(chosen_unit, "pos", Vector2(23.0, 4.0))
+	world.set_entity_field(chosen_unit, "pos", Vector2(8.5, 4.0))
 	world.update_fog_of_war()
 	world.combat_system.advance_unit_order(hunter, 0.05, {})
 	assert_equal(String(hunter["task"]), "attack_move", "A3: the attack-move resumes after the leash")
@@ -138,10 +142,30 @@ func test_target_memory() -> void:
 	world.set_entity_field(chosen_unit, "pos", Vector2(5.0, 4.0))
 	world.set_entity_field(other_unit, "pos", Vector2(4.3, 4.0))
 	world.update_fog_of_war()
-	var second := awareness.collect_commands(world, 3)
+	var second: Array = awareness.collect_commands(world, 121)
 	assert_equal(second.size(), 1, "A3: the free unit reacquires")
 	if not second.is_empty():
 		assert_equal(int(second[0].target_unit_id), chosen, "A3: memory prefers the unfinished target over a closer fresh one")
+	world.set_entity_field(hunter, "pos", Vector2(3.9, 4.0))
+	world.update_fog_of_war()
+	var reindexed: Array = awareness.collect_commands(world, 122)
+	assert_true(not reindexed.is_empty() and int(reindexed[0].target_unit_id) == chosen, "A3: crossing a sector retains memory")
+	var saved := Checkpoint.capture(world, controller, {}, {"size": world.map_size})
+	assert_true(Checkpoint.restore(saved, world, controller), "A3: checkpoint restores")
+	world.update_fog_of_war()
+	var restored: Array = awareness.collect_commands(world, 123)
+	assert_true(not restored.is_empty() and int(restored[0].target_unit_id) == chosen, "A3: cold awareness recovers the saved target")
+	hunter = world.find_unit(int(hunter["id"]))
+	world.set_entity_field(hunter, "stance", "stand_ground")
+	world.set_entity_field(world.find_unit(chosen), "pos", Vector2(6.7, 4.0))
+	world.update_fog_of_war()
+	var fallback: Array = awareness.collect_commands(world, 124)
+	assert_true(not fallback.is_empty() and int(fallback[0].target_unit_id) == int(other_unit["id"]), "A3: an out-of-range remembered target allows a legal alternative")
+	world.set_entity_field(hunter, "stance", "aggressive")
+	world.set_entity_field(world.find_unit(chosen), "pos", Vector2(5.0, 4.0))
+	world.update_fog_of_war()
+	var expired: Array = awareness.collect_commands(world, 121 + CombatRules.TARGET_MEMORY_TICKS)
+	assert_true(not expired.is_empty() and int(expired[0].target_unit_id) == int(other_unit["id"]), "A3: expired memory restores ordinary ranking")
 	assert_equal(awareness.native_awareness_mismatches, 0, "A3: native/script awareness parity")
 	world.task_coordinator.shutdown()
 
@@ -165,7 +189,10 @@ func test_visibility_grace() -> void:
 	world.update_fog_of_war()
 	assert_true(not world.is_entity_visible_to(1, enemy), "A4: target is fogged")
 	for tick in range(CombatRules.VISIBILITY_GRACE_TICKS):
-		world.combat_system.advance_unit_order(attacker, 0.05, {})
+		var before: Vector2 = attacker["pos"]
+		var action := {}
+		world.combat_system.advance_unit_order(attacker, 0.05, action)
+		assert_true(action.get("attack_target") == null and attacker["pos"] == before, "A4: the attacker waits without striking or tracking the hidden enemy")
 		assert_equal(String(attacker["task"]), "attack", "A4: grace keeps the engagement at tick %d" % tick)
 	world.combat_system.advance_unit_order(attacker, 0.05, {})
 	assert_equal(String(attacker["task"]), "idle", "A4: the engagement ends after the grace window")

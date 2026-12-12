@@ -23,6 +23,10 @@ func _initialize() -> void:
 	world.set_runtime_catalog(catalog.runtime_catalog_data)
 	for id in TURNS:
 		check_turn(id, int(TURNS[id][0]), float(TURNS[id][1]))
+	for invalid_period in [0.0, -0.01]:
+		var old := {"master_turn_wait": 0.0, "master_turn_angle_count": 16, "master_turn_angle": 0.0, "components": {"movement": {"turn_speed": invalid_period}}}
+		var ready := preload("res://scripts/unit_turn.gd").advance(old, Vector2.LEFT, 0.05)
+		check(not ready and is_equal_approx(absf(old.master_turn_angle), TAU / 16), "malformed turn period advances one graphic angle")
 	var ordinary: Dictionary = world.add_unit(1, "clubman", Vector2(6, 6), false)
 	check(not ordinary.has("master_turn_angle_count"), "ordinary unit retains immediate facing")
 	for failure in failures:

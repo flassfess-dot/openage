@@ -14,6 +14,7 @@ var failures: Array[String] = []
 
 
 func _initialize() -> void:
+	test_assigned_lanes()
 	var catalog = Catalog.new()
 	catalog.load()
 	var world = SimulationWorld.new(Vector2i(64, 64))
@@ -87,6 +88,20 @@ func _initialize() -> void:
 func assert_equal(actual: Variant, expected: Variant, context: String) -> void:
 	if actual != expected:
 		failures.append("%s: expected %s, got %s" % [context, expected, actual])
+
+
+func test_assigned_lanes() -> void:
+	var world = SimulationWorld.new(Vector2i(16, 16))
+	world.navigation_grid.configure_terrain(func(_cell): return "grass")
+	world.navigation_grid.occupy([Vector2i(7, 5)], "building", 7001)
+	var controller := GameController.new(world)
+	var members := [{"id": 1, "pos": Vector2(3.5, 3.5)}, {"id": 2, "pos": Vector2(3.5, 7.5)}]
+	var paths := [[Vector2(11.5, 3.5)], [Vector2(11.5, 7.5)]]
+	var parallel := controller._formation_route_envelope(members, paths, {1: 0, 2: 1})
+	assert_true(parallel.open and not parallel.rectangle_open, "two clear lanes do not certify the obstacle between them")
+	assert_true(not preload("res://scripts/local_movement.gd")._inside_open_envelope(Vector2(7.5, 5.5), parallel), "local avoidance must check terrain when it leaves a proven lane")
+	assert_true(not controller._formation_route_envelope(members, paths, {1: 1, 2: 0}).open, "crossing assignments must check their actual swept paths")
+	world.task_coordinator.shutdown()
 
 
 func assert_true(value: bool, context: String) -> void:

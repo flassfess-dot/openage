@@ -130,7 +130,7 @@ static func _assign_scalable(ordered_units: Array, slots: Array, count: int, pre
 			available_slots.sort_custom(func(left, right):
 				var a: Vector3 = role_keys[int(left["slot_id"])]
 				var b: Vector3 = role_keys[int(right["slot_id"])]
-				return _vector3_less(a, b) if a != b else int(left["slot_id"]) < int(right["slot_id"]))
+				return _role_key_less(a, b, int(left["slot_id"]), int(right["slot_id"])))
 		var take := mini(members.size(), available_slots.size())
 		var selected_slots: Array = available_slots.slice(0, take)
 		available_slots = available_slots.slice(take)
@@ -140,21 +140,13 @@ static func _assign_scalable(ordered_units: Array, slots: Array, count: int, pre
 	# F16: guarantee a total bijection. Any member still unassigned (a role band
 	# that ran out of slots, or a role outside ROLE_ORDER) takes the next free
 	# slot in stable id order, so no member is left without a slot (eternal TRAVEL).
-	var assigned_slot_ids: Dictionary = {}
-	for slot_id in result.values():
-		assigned_slot_ids[int(slot_id)] = true
-	var free_slots: Array = []
-	for slot in slots:
-		if not assigned_slot_ids.has(int(slot["slot_id"])):
-			free_slots.append(slot)
-	free_slots.sort_custom(func(left, right): return int(left["slot_id"]) < int(right["slot_id"]))
-	var leftover_units: Array = []
-	for unit in ordered_units:
-		if not result.has(int(unit["id"])):
-			leftover_units.append(unit)
-	leftover_units.sort_custom(func(left, right): return int(left["id"]) < int(right["id"]))
-	for index in range(mini(leftover_units.size(), free_slots.size())):
-		result[int(leftover_units[index]["id"])] = int(free_slots[index]["slot_id"])
+	if result.size() < count:
+		available_slots.sort_custom(func(left, right): return int(left["slot_id"]) < int(right["slot_id"]))
+		var next_slot := 0
+		for unit in remaining_units:
+			if not result.has(int(unit["id"])):
+				result[int(unit["id"])] = int(available_slots[next_slot]["slot_id"])
+				next_slot += 1
 	return result
 
 
@@ -166,16 +158,6 @@ static func _slot_middle_y(slots: Array) -> float:
 		minimum_y = minf(minimum_y, local.y)
 		maximum_y = maxf(maximum_y, local.y)
 	return (minimum_y + maximum_y) * 0.5 if not slots.is_empty() else 0.0
-
-
-static func _role_slot_less(role: String, left: Dictionary, right: Dictionary, middle_y: float) -> bool:
-	var left_local: Vector2 = left.get("local", left.get("world", Vector2.ZERO))
-	var right_local: Vector2 = right.get("local", right.get("world", Vector2.ZERO))
-	var left_key := _layout_slot_key(role, left, left_local, middle_y)
-	var right_key := _layout_slot_key(role, right, right_local, middle_y)
-	if left_key != right_key:
-		return _vector3_less(left_key, right_key)
-	return int(left["slot_id"]) < int(right["slot_id"])
 
 
 static func _layout_slot_key(role: String, slot: Dictionary, local: Vector2, middle_y: float) -> Vector3:
@@ -205,7 +187,7 @@ static func _q(value: float) -> int:
 	return roundi(value * ORDER_QUANTUM)
 
 
-static func _vector3_less(left: Vector3, right: Vector3) -> bool:
+static func _role_key_less(left: Vector3, right: Vector3, left_id: int, right_id: int) -> bool:
 	var lx := _q(left.x)
 	var rx := _q(right.x)
 	if lx != rx:
@@ -214,24 +196,9 @@ static func _vector3_less(left: Vector3, right: Vector3) -> bool:
 	var ry := _q(right.y)
 	if ly != ry:
 		return ly < ry
-	return _q(left.z) < _q(right.z)
-
-
-static func _unit_spatial_less(left: Dictionary, right: Dictionary, forward: Vector2 = Vector2.DOWN) -> bool:
-	var right_axis := Vector2(forward.y, -forward.x)
-	var left_world: Vector2 = left.get("pos", Vector2.ZERO)
-	var right_world: Vector2 = right.get("pos", Vector2.ZERO)
-	var left_position := Vector2(left_world.dot(right_axis), left_world.dot(forward))
-	var right_position := Vector2(right_world.dot(right_axis), right_world.dot(forward))
-	var ly := _q(left_position.y)
-	var ry := _q(right_position.y)
-	if ly != ry:
-		return ly < ry
-	var lx := _q(left_position.x)
-	var rx := _q(right_position.x)
-	if lx != rx:
-		return lx < rx
-	return int(left["id"]) < int(right["id"])
+	var lz := _q(left.z)
+	var rz := _q(right.z)
+	return lz < rz if lz != rz else left_id < right_id
 
 
 static func _slot_spatial_less(left: Dictionary, right: Dictionary) -> bool:

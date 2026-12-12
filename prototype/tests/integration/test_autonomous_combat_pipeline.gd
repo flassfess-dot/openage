@@ -121,8 +121,7 @@ func test_manual_move_ignores_visible_enemy_building() -> void:
 
 
 func test_lost_visibility_and_leash_end_autonomous_contact() -> void:
-	# A target that leaves both vision and the leash ends on the leash reason:
-	# the visibility grace no longer masks the dominant distance failure.
+	# A hidden enemy crossing the leash gives the observer no new position.
 	var hidden_world = open_world()
 	var seeker: Dictionary = fighter(hidden_world, 1, Vector2(3.0, 3.0), "aggressive")
 	var hidden_enemy: Dictionary = fighter(hidden_world, 2, Vector2(5.0, 3.0), "passive")
@@ -131,9 +130,12 @@ func test_lost_visibility_and_leash_end_autonomous_contact() -> void:
 	hidden_controller.advance_frame(0.05, 1, 2)
 	hidden_enemy["pos"] = Vector2(18.0, 18.0)
 	hidden_world.update_fog_of_war()
-	hidden_controller.advance_frame(0.05, 1, 2)
-	assert_equal(seeker["task"], "idle", "autonomous attacker stops after the target leaves the leash")
-	assert_equal(seeker["diagnostic_reason"], "combat_complete:leash_exceeded", "far target ends on the leash reason")
+	for _tick in range(12):
+		hidden_controller._run_fixed_tick(1, 2)
+		assert_equal(seeker["task"], "attack", "hidden position cannot disclose a leash exit")
+	hidden_controller._run_fixed_tick(1, 2)
+	assert_equal(seeker["task"], "idle", "far hidden target expires after the grace window")
+	assert_equal(seeker["diagnostic_reason"], "combat_complete:target_lost", "loss of sight ends the hidden engagement")
 
 	# A fogged target that stays inside the leash remains engaged during the
 	# grace window and ends with target_lost only after the window expires.

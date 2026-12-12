@@ -70,6 +70,10 @@ func test_unselected_group_keeps_its_reservation(native: bool) -> void:
 		var unit: Dictionary = world.find_unit(id)
 		var clearance: float = unit["footprint_radius"] + bystander["footprint_radius"] + 0.02
 		check(Vector2(unit["destination"]).distance_to(reserved) >= clearance, "selected riders still avoid a real occupied destination")
+		var group = controller.formation_groups[unit.formation_group_id]
+		var slot: Dictionary = group.slot_for(id)
+		var local: Array[Vector2] = [slot.local]
+		check(Geometry.world_slots(local, group.anchor, slot.forward)[0].is_equal_approx(unit.destination), "reserved home retains the deployment basis")
 	world.task_coordinator.shutdown()
 
 

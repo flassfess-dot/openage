@@ -56,9 +56,9 @@ func test_shared_march_preserves_spacing_and_restores_individual_avoidance() -> 
 	outsider["previous_pos"] = outsider["pos"]
 	world.rebuild_spatial_index(false)
 	controller.advance_frame(0.05, 1, 2)
-	for unit in world.get_units():
-		if int(unit["formation_group_id"]) == 1:
-			assert_true(not bool(unit["formation_shared_isolated"]), "nearby outsider restores external avoidance (tick=%d member=%s outsider=%s task=%s)" % [controller.tick_index, unit["pos"], outsider["pos"], unit["task"]])
+	for unit in members_for_ids(world, ids):
+		assert_equal(unit.formation_group_id, 1, "outsider encounter retains the formation")
+		assert_true(not bool(unit["formation_shared_isolated"]), "nearby outsider restores external avoidance (tick=%d member=%s outsider=%s task=%s)" % [controller.tick_index, unit["pos"], outsider["pos"], unit["task"]])
 	assert_true(minimum_pair_distance(world.get_units()) > 0.58, "external correction does not create overlap")
 
 	var cached_member_id := ids[0]

@@ -65,7 +65,7 @@ func test_reform_hard_mode_reaches_members() -> void:
 	controller.advance_frame(0.05, 1, 2)
 	assert_equal(group.state, "ENGAGED", "R4: group engages")
 	target["hp"] = 0.0
-	controller.advance_frame(0.05, 1, 2)
+	for tick in range(3): controller.advance_frame(0.05, 1, 2)
 	controller.reconcile_formation_groups()
 	assert_equal(group.state, "REGROUP", "R4: contact ended -> regroup")
 	for unit in units:

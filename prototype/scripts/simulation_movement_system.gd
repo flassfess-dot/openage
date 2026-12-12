@@ -441,8 +441,9 @@ func _advance_move_arrival(unit: Dictionary, delta: float, simulation_world) -> 
 		simulation_world.set_entity_field(unit, "facing", arrival_facing)
 	var path: Array = unit.get("path", [])
 	var next_index := int(unit.get("path_index", 0)) + 1
-	if unit.has("water_passing") and unit["target"] == unit["water_passing"]["berth"]:
-		var passing: Dictionary = unit["water_passing"]
+	# Water orders in existing saves use the original key.
+	var passing: Dictionary = unit.get("formation_passing", unit.get("water_passing", {}))
+	if not passing.is_empty() and unit["target"] == passing["berth"]:
 		var other: Variant = simulation_world.find_unit(int(passing["peer"]))
 		passing["wait"] -= delta
 		if other != null and not other["path"].is_empty() and float(passing["wait"]) > 0.0:
@@ -451,6 +452,7 @@ func _advance_move_arrival(unit: Dictionary, delta: float, simulation_world) -> 
 			if heading.dot(passing["peer_heading"]) > 0.25 and offset.dot(passing["peer_heading"]) < float(passing["separation"]):
 				return false
 		unit.erase("water_passing")
+		unit.erase("formation_passing")
 	if unit.has("formation_traffic_prefix") and next_index >= int(unit["formation_traffic_prefix"]):
 		unit.erase("formation_traffic_prefix")
 	if next_index < path.size():
@@ -490,7 +492,7 @@ func _advance_motion_body(unit: Dictionary, delta: float, planner, simulation_wo
 		if not _envelope_survives_grid_change(open_envelope):
 			simulation_world.open_movement_envelopes_by_id.erase(unit_id)
 			open_envelope = null
-	var shared_motion := shared_motion_requested and open_envelope != null
+	var shared_motion := shared_motion_requested and open_envelope != null and bool(open_envelope.get("rectangle_open", false))
 	var native_movement: bool = not shared_motion and open_envelope == null and simulation_world.pathfinder.has_native_movement_for(unit_id)
 	var script_step_started := 0
 	var profile_script_step := false
@@ -714,7 +716,7 @@ func _run_late_work_detour(unit: Dictionary, planner, yielding: bool, probe) -> 
 		profiled_detour_checkpoints[unit_id] = point
 		probe.increment("movement.traffic_checkpoint_calls")
 		if yielding: probe.increment("movement.traffic_checkpoint_yielding")
-	if not _try_formation_transit_detour(unit, planner):
+	if not _try_formation_transit_detour(unit, planner) and not _try_formation_slot_exchange(unit, planner):
 		_try_work_traffic_detour(unit, planner)
 	if probe != null: probe.observe_microseconds("simulation.movement.traffic_checkpoint_detour", Time.get_ticks_usec()-checkpoint_started)
 
@@ -853,8 +855,14 @@ func _try_water_passing_place(unit: Dictionary, planner, neighbors: Array) -> bo
 			peer = other
 	if peer.is_empty():
 		return false
-	# Back out of a single-file channel far enough to let the other hull pass.
-	# Both legs use the existing water planner and the original order stays active.
+	return _route_via_passing_place(unit, planner, neighbors, peer, "water_passing")
+
+
+func _route_via_passing_place(unit: Dictionary, planner, neighbors: Array, peer: Dictionary, purpose: String) -> bool:
+	var origin := Vector2(unit["pos"])
+	var destination := Vector2(unit["destination"])
+	var forward := origin.direction_to(destination)
+	var domain := String(unit["movement_domain"])
 	var radius := float(unit["footprint_radius"])
 	var separation := radius + float(peer["footprint_radius"]) + 0.25
 	var peer_heading := Vector2(peer["pos"]).direction_to(peer["destination"])
@@ -863,18 +871,20 @@ func _try_water_passing_place(unit: Dictionary, planner, neighbors: Array) -> bo
 	for retreat in [0.0, 1.5, 3.0, 4.5, 6.0]:
 		for side in [1.0, -1.0]:
 			var berth: Vector2 = origin - forward * retreat + lateral * side
-			if not planner.grid.is_position_walkable_for(berth, radius, "water", restriction):
+			if not planner.grid.is_position_walkable_for(berth, radius, domain, restriction):
 				continue
 			var route := _local_traffic_path(unit, planner, neighbors, berth)
 			if route.is_empty():
 				continue
-			var tail: Array[Vector2] = planner.find_path(berth, destination, "water", restriction, radius)
+			var tail: Array[Vector2] = planner.find_path(berth, destination, domain, restriction, radius)
 			if tail.is_empty() or tail.back().distance_squared_to(destination) > 0.0144:
 				continue
+			var prefix_length := route.size()
 			route.append_array(tail)
-			var prepared: Dictionary = world.navigation_service.register_resolved_path(int(unit["id"]), origin, destination, route, "water", restriction, "water_passing", radius)
+			var prepared: Dictionary = world.navigation_service.register_resolved_path(int(unit["id"]), origin, destination, route, domain, restriction, purpose, radius)
 			if assign_unit_destination(unit, destination, false, false, prepared):
-				unit["water_passing"] = {"berth": berth, "peer": peer["id"], "peer_heading": peer_heading, "separation": separation + 0.5, "wait": 8.0}
+				unit[purpose] = {"berth": berth, "peer": peer["id"], "peer_heading": peer_heading, "separation": separation + 0.5, "wait": 8.0}
+				if purpose == "formation_passing": unit["formation_traffic_prefix"] = prefix_length
 				StuckRecovery.reset(unit)
 				return true
 	return false
@@ -1010,18 +1020,36 @@ func _try_formation_transit_detour(unit: Dictionary, planner) -> bool:
 	if int(unit["formation_group_id"]) < 0 or String(unit["task"]) not in ["move", "attack_move"]: return false
 	var origin := Vector2(unit["pos"])
 	var destination := Vector2(unit["destination"])
-	if origin.distance_squared_to(destination) < 64.0: return false
 	var route: Array = unit["path"]
 	var next := int(unit["path_index"])
 	if next < 0 or next >= route.size(): return false
 	var radius := float(unit["footprint_radius"])
 	var domain := String(unit["movement_domain"])
 	var blockers: Array = []
+	var neighbors: Array = []
+	var oncoming: Dictionary = {}
+	var heading := origin.direction_to(destination)
 	for peer in world.query_units_near(origin, 6.0 + radius):
 		if int(peer["id"]) == int(unit["id"]) or float(peer["hp"]) <= 0.0 or String(peer.get("movement_domain", "land")) != domain: continue
+		if int(peer["team"]) != int(unit["team"]) and not world.is_entity_visible_to(int(unit["team"]), peer): continue
+		neighbors.append(peer)
+		# Compare the orders of the two formations. Interleaved entity ids
+		# must never give opposite priorities to members of the same column.
+		var peer_group := int(peer["formation_group_id"])
+		if peer["team"] == unit["team"] and peer_group >= 0 and peer_group < int(unit["formation_group_id"]) and peer["task"] in ["move", "attack_move"] and not peer["path"].is_empty():
+			var peer_heading := Vector2(peer["pos"]).direction_to(peer["destination"])
+			if heading.dot(peer_heading) < -0.5 and heading.dot(Vector2(peer["pos"]) - origin) > 0.0:
+				if oncoming.is_empty() or int(peer["id"]) < int(oncoming["id"]): oncoming = peer
 		if not peer.get("path", []).is_empty() or Vector2(peer.get("actual_velocity", Vector2.ZERO)).length_squared() > 0.0001: continue
-		if int(peer["team"]) == int(unit["team"]) or world.is_entity_visible_to(int(unit["team"]), peer):
-			blockers.append(peer)
+		blockers.append(peer)
+	if not oncoming.is_empty() and not unit.has("formation_passing"):
+		var revision := int(unit.get("components", {}).get("order", {}).get("revision", 0))
+		var attempts: Vector2i = unit.get("formation_passing_attempts", Vector2i(revision, 0))
+		if attempts.x != revision: attempts = Vector2i(revision, 0)
+		if attempts.y < 4 and _route_via_passing_place(unit, planner, neighbors, oncoming, "formation_passing"):
+			unit["formation_passing_attempts"] = Vector2i(revision, attempts.y + 1)
+			return true
+	if origin.distance_squared_to(destination) < 64.0: return false
 	if blockers.is_empty() or _work_segment_clear(unit, origin, unit["target"], blockers): return false
 
 	# Rejoin the existing corridor beyond the obstruction. The untouched
@@ -1083,7 +1111,7 @@ func resume_failed_formation_members(group, members: Array) -> void:
 				world.begin_entity_order(peer, group.order_kind, -1, goal, false)
 				if assign_unit_destination(peer, goal, true, false, prepared):
 					world.set_entity_field(peer, "formation_home", goal)
-					slot["world"] = goal
+					group.set_reserved_home(slot, goal)
 					if group.order_kind == "attack_move": world.set_entity_field(peer, "attack_move_destination", goal)
 		if attempts >= 2: break
 
@@ -1340,6 +1368,7 @@ func assign_command_attack_move(selected: Array, target: Vector2) -> bool:
 
 
 func assign_unit_destination(unit: Dictionary, destination: Vector2, reserve_destination: bool = true, prevalidated_direct: bool = false, prepared_result: Dictionary = {}) -> bool:
+	unit.erase("formation_passing")
 	unit.erase("water_passing")
 	unit.erase("formation_traffic_prefix")
 	unit.erase("formation_recovery_grid")
@@ -1422,14 +1451,16 @@ func assign_unit_destination(unit: Dictionary, destination: Vector2, reserve_des
 
 
 func assign_unit_waypoints(unit: Dictionary, waypoints: Array[Vector2], destination: Vector2, prevalidated_direct: bool = false, open_envelope: Dictionary = {}) -> bool:
+	unit.erase("formation_passing")
 	unit.erase("water_passing")
 	unit.erase("formation_traffic_prefix")
 	unit.erase("formation_recovery_grid")
 	unit.erase("formation_recovery_blockers")
 	var simulation_world = world
 	simulation_world.open_movement_envelopes_by_id.erase(int(unit["id"]))
-	if not OrderPipeline.is_active(unit, "move"):
-		simulation_world.begin_entity_order(unit, "move", -1, destination, false)
+	var order_kind := "attack_move" if unit["task"] == "attack_move" else "move"
+	if not OrderPipeline.is_active(unit, order_kind):
+		simulation_world.begin_entity_order(unit, order_kind, -1, destination, false)
 	simulation_world.transition_entity_order(unit, OrderPipeline.PLAN_PATH)
 	var planner = knowledge.planner(simulation_world, int(unit.get("team", 0)))
 	var requested_destination := Coordinates.clamp_world(destination, simulation_world.map_size)
@@ -1526,6 +1557,9 @@ func ensure_navigation_destination(unit: Dictionary, destination: Vector2) -> vo
 
 
 func stop_unit_motion(unit: Dictionary, reset_progress: bool = true) -> void:
+	unit.erase("formation_passing")
+	unit.erase("formation_passing_attempts")
+	unit.erase("formation_traffic_prefix")
 	unit.erase("water_passing")
 	world.open_movement_envelopes_by_id.erase(int(unit["id"]))
 	release_unit_destination(unit)
@@ -1570,9 +1604,9 @@ func _formation_yield_velocity(unit: Dictionary, neighbors: Array, delta: float)
 func _formation_yield_velocity_script(unit: Dictionary, neighbors: Array, delta: float) -> Variant:
 	var blocker: Variant = null
 	for other in neighbors:
-		# Right-of-way is deterministic by id across friendly formations, not
-		# only within one group: two groups meeting head-on in a gate let the
-		# lower-id side pass instead of deadlocking until the terminal stop.
+		# Local backsteps order the members of one group. An oncoming group
+		# uses a passing place in route recovery and keeps its original order.
+		if int(other["formation_group_id"]) != int(unit["formation_group_id"]): continue
 		if int(other["id"]) >= int(unit["id"]) or int(other["stuck_ticks"]) < 4: continue
 		if int(other.get("team", 0)) != int(unit.get("team", 0)): continue
 		if Vector2(other["pos"]).distance_to(unit["pos"]) > 1.5: continue
@@ -1597,24 +1631,28 @@ func _formation_yield_velocity_script(unit: Dictionary, neighbors: Array, delta:
 
 func _try_formation_slot_exchange(unit: Dictionary, planner) -> bool:
 	var group = world.formation_groups_view.get(int(unit["formation_group_id"]))
-	if group == null or unit.get("formation_home") == null or Vector2(unit["pos"]).distance_squared_to(unit["formation_home"]) > 64.0: return false
+	if group == null or unit["task"] not in ["move", "attack_move"] or group.order_kind != unit["task"] or unit.get("formation_home") == null or Vector2(unit["pos"]).distance_squared_to(unit["formation_home"]) > 64.0: return false
 	var home := Vector2(unit["formation_home"])
 	var candidates: Array = world.query_units_near(home, 8.0)
 	candidates.sort_custom(func(a, b): return int(a["id"]) < int(b["id"]))
 	for other in candidates:
 		if int(other["id"]) == int(unit["id"]) or float(other["hp"]) <= 0.0 or int(other["formation_group_id"]) != group.group_id or String(other["task"]) != "idle" or String(other["kind"]) != String(unit["kind"]): continue
 		if other.get("formation_home") == null or Vector2(other["pos"]).distance_squared_to(other["formation_home"]) > 0.0016: continue
+		if not other.get("components", {}).get("order", {}).get("queued", []).is_empty(): continue
 		if not is_equal_approx(float(unit["footprint_radius"]), float(other["footprint_radius"])): continue
 		var other_home := Vector2(other["formation_home"])
 		var before := Vector2(unit["pos"]).distance_squared_to(home)
-		var after := Vector2(unit["pos"]).distance_squared_to(other_home) + Vector2(other["pos"]).distance_squared_to(home)
-		if after >= before - 0.01: continue
+		var approach := Vector2(unit["pos"]).distance_squared_to(other_home)
+		var after := approach + Vector2(other["pos"]).distance_squared_to(home)
+		var stalled_deployment := after >= before - 0.01
+		if stalled_deployment and (int(unit["stuck_ticks"]) < StuckRecovery.GLOBAL_REPATH_TICK or approach >= before - 0.01): continue
 		if not planner.is_segment_walkable(other["pos"], home, float(other["footprint_radius"]), String(other["movement_domain"]), int(other["terrain_restriction"])): continue
 		var blockers: Array = candidates.filter(func(actor): return int(actor["id"]) not in [int(unit["id"]), int(other["id"])] and String(actor["movement_domain"]) == String(unit["movement_domain"]))
 		if not _work_segment_clear(other, other["pos"], home, blockers): continue
-		# A settled outer rank can enclose an empty inner slot. Exchange only
-		# identical unit kinds/radii, and only when total travel strictly falls.
-		# The formation keeps every slot; both actors walk at their ordinary speed.
+		# A final home can be boxed in by settled ranks. Once ordinary retries
+		# are spent, allow two clear shorter legs to free the occupied entry.
+		if stalled_deployment and (not planner.is_segment_walkable(unit["pos"], other_home, float(unit["footprint_radius"]), String(unit["movement_domain"]), int(unit["terrain_restriction"])) or not _work_segment_clear(unit, unit["pos"], other_home, blockers)): continue
+		# Both actors walk to the exchanged slots at their ordinary speed.
 		world.destination_reservations.release(int(unit["id"]))
 		world.destination_reservations.release(int(other["id"]))
 		group.exchange_assignments(int(unit["id"]), int(other["id"]))
@@ -1622,9 +1660,10 @@ func _try_formation_slot_exchange(unit: Dictionary, planner) -> bool:
 			var slot: Dictionary = group.slot_for(int(actor["id"]))
 			var destination := Vector2(slot["world"])
 			var reserved: Vector2 = world.destination_reservations.reserve(int(actor["id"]), destination, float(actor["footprint_radius"]), planner.grid, group.group_id, String(actor["movement_domain"]), int(actor["terrain_restriction"]))
-			world.set_entity_fields(actor, {"formation_home":destination, "formation_slot_id":slot["slot_id"], "formation_slot_capacity":slot["capacity_radius"], "reserved_destination":reserved, "task":group.order_kind})
-			if group.order_kind == "attack_move": world.set_entity_field(actor, "attack_move_destination", destination)
-			world.begin_entity_order(actor, group.order_kind, -1, destination, false)
+			group.set_reserved_home(slot, reserved)
+			world.set_entity_fields(actor, {"formation_home":reserved, "formation_slot_id":slot["slot_id"], "formation_slot_capacity":slot["capacity_radius"], "reserved_destination":reserved, "task":group.order_kind})
+			if group.order_kind == "attack_move": world.set_entity_field(actor, "attack_move_destination", reserved)
+			world.begin_entity_order(actor, group.order_kind, -1, reserved, false)
 			StuckRecovery.reset(actor)
 			assign_unit_destination(actor, reserved, false)
 		return true

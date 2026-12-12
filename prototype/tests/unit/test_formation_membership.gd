@@ -55,8 +55,12 @@ func test_add_and_remove_preserve_compatible_assignments() -> void:
 	for unit in units:
 		expanded_ids.append(int(unit["id"]))
 	expanded_ids.append(int(added["id"]))
+	expanded_ids.append(int(added["id"]))
 	controller.update_formation_group_members(1, expanded_ids)
 	assert_equal(group.member_ids.size(), 4, "member can be added")
+	group.assignments.erase(int(added["id"]))
+	controller.reconcile_formation_groups()
+	assert_equal(group.slot_for(added["id"]).is_empty(), false, "an incomplete restored roster regains its missing assignment")
 	for unit in units:
 		assert_equal(group.assignments.has(int(unit["id"])), true, "expanded group still assigns each existing member")
 	controller.update_formation_group_members(1, expanded_ids.slice(0, 3))

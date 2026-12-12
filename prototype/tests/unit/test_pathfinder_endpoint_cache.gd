@@ -15,6 +15,17 @@ func _initialize() -> void:
 		grid.configure_terrain(func(_cell): return "grass")
 		var finder = Finder.new(grid)
 		finder.set_native_enabled(native)
+		var start := Vector2(10.5, 10.5)
+		var goal := Vector2(15.5, 10.5)
+		var key: String = finder._world_key(start, goal, "land", -1, 0)
+		check(not finder.find_path(start, goal).is_empty() and finder.cache.has(key), "route is warm before a local edit")
+		grid.occupy([Vector2i(1, 1), Vector2i(9, 9)], "building", 99)
+		finder._sync_route_revision()
+		check(not finder.cache.has(key), "positive corner of a multi-cell edit invalidates a touching route")
+		grid.release_occupant([Vector2i(1, 1), Vector2i(9, 9)], "building", 99)
+		var near_edge := Vector2(0.00001, 4.5)
+		var adjacent := Vector2(0.0000100001, 4.5)
+		check(near_edge != adjacent and finder._world_key(start, near_edge, "land", -1, 0) != finder._world_key(start, adjacent, "land", -1, 0), "distinct coordinates near the map edge keep distinct keys")
 		grid.checks = 0
 		check(finder.find_path(Vector2(3.5, 3.5), Vector2(30.5, 30.5), "water").is_empty(), "land-only water request has no endpoint")
 		var initial_checks: int = grid.checks

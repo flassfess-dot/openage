@@ -13,6 +13,7 @@ func _initialize() -> void:
 		test_legacy_ship_escape(catalog, native)
 		test_stopped_worker_recovers(catalog, native)
 		test_failed_work_route_is_terminal(catalog, native)
+		test_delivery_around_workers(catalog, native)
 	for failure in failures: push_error(failure)
 	print("Movement failure recovery: %d failures" % failures.size())
 	quit(0 if failures.is_empty() else 1)
@@ -107,3 +108,28 @@ func test_failed_work_route_is_terminal(catalog, native: bool) -> void:
 	check(world.assign_unit_destination(worker, worker["pos"]), "a zero-distance destination is successful arrival, not a path failure")
 func check(value: bool, message: String) -> void:
 	if not value: failures.append(message)
+
+
+func test_delivery_around_workers(catalog, native: bool) -> void:
+	var world = configured(catalog, native)
+	world.navigation_grid.configure_terrain(func(_cell): return "grass")
+	var depot: Dictionary = world.add_building(900, "town_center", Vector2(19.5, 10.5), 1)
+	var carrier: Dictionary = world.add_unit(1, "villager", Vector2(5.5, 10.5), false)
+	for index in range(7):
+		world.add_unit(1, "villager", Vector2(10.5, 8.5 + 0.68 * index), false)
+	world.add_unit(2, "clubman", Vector2(30, 30), false).stance = "passive"
+	var controller := Controller.new(world)
+	controller.set_speed_multiplier(1.0)
+	carrier.carried_amount = 7.0
+	carrier.carried_resource_type_id = 1
+	world.update_fog_of_war()
+	var start_wood: int = world.get_wood()
+	var ids: Array[int] = [carrier.id]
+	controller.enqueue_command(Commands.ReturnResourcesCommand.new(1, ids, depot.id), true, 1)
+	var used_detour := false
+	for tick in range(900):
+		controller.advance_frame(0.05, 1, 2)
+		used_detour = used_detour or carrier.diagnostic_reason in ["work_traffic_local", "work_traffic_detour"]
+		if carrier.carried_amount == 0: break
+	check(used_detour and world.get_wood() == start_wood + 7, "carrier routes around occupied ground and deposits all cargo (native=%s reason=%s)" % [native, carrier.diagnostic_reason])
+	world.task_coordinator.shutdown()

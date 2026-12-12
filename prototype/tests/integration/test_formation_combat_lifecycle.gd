@@ -54,7 +54,7 @@ func test_formation_releases_combat_and_reforms() -> void:
 		assert_equal(unit["formation_slot_mode"], "released", "engaged member is free from travel slot")
 
 	target["hp"] = 0.0
-	controller.advance_frame(0.05, 1, 2)
+	for tick in range(3): controller.advance_frame(0.05, 1, 2)
 	controller.reconcile_formation_groups()
 	assert_equal(group.state, "REGROUP", "last target ending transitions group to regroup")
 	for unit in units:
@@ -62,7 +62,7 @@ func test_formation_releases_combat_and_reforms() -> void:
 		unit["task"] = "idle"
 	controller.reconcile_formation_groups()
 	assert_equal(group.state, "REFORM", "returned members enter explicit reform")
-	controller.reconcile_formation_groups()
+	for tick in range(3): controller.advance_frame(0.05, 1, 2)
 	controller.reconcile_formation_groups()
 	assert_equal(group.state, "DEPLOY", "reformed group reaches deployed state")
 	var states := controller.events_after().filter(func(event): return String(event["type"]) == "formation_state_changed").map(func(event): return String(event["payload"]["current_state"]))

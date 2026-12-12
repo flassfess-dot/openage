@@ -89,6 +89,7 @@ perf.data*
 /prototype/assets/ui/**/*.import
 /prototype/qa/*
 !/prototype/qa/.gdignore
+/prototype/NVIDIA Corporation/umdlogs/
 /tools/ror_import/scenario_converter/target/
 
 # macOS

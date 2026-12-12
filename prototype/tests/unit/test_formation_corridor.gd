@@ -16,6 +16,7 @@ func _initialize() -> void:
 	test_obstacle_bends_and_single_cell_goal()
 	test_native_corridor_matches_reference()
 	test_transit_gates_do_not_deploy_rank_depth()
+	test_narrowing_preserves_lateral_order()
 
 	if failures.is_empty():
 		print("F-008 formation corridor tests passed")
@@ -134,3 +135,14 @@ func test_transit_gates_do_not_deploy_rank_depth() -> void:
 		assert_vector_close(paths[index][0], Vector2(8, 8), "ranks share the entry lane without oversized longitudinal offsets")
 		assert_vector_close(paths[index][1], Vector2(14, 8), "bend stays on the actual route regardless of final facing")
 		assert_vector_close(paths[index][-1], final[index], "only the final stage deploys the selected geometry and front")
+
+
+func test_narrowing_preserves_lateral_order() -> void:
+	var plan := {"route": [Vector2(4, 8), Vector2(8, 8), Vector2(16, 8)], "columns": [3, 2, 0], "modes": ["compressed"]}
+	var paths := FormationCorridor.member_waypoint_sets(plan, 7, FormationGeometry.LINE, 1.0, Vector2.RIGHT)
+	var local := FormationGeometry.local_slots(7, FormationGeometry.LINE)
+	for a in range(paths.size()):
+		for b in range(paths.size()):
+			if local[a].x >= local[b].x: continue
+			for gate in [0, 1]:
+				assert_true(paths[a][gate].y >= paths[b][gate].y, "changing column count preserves left-to-right order")

@@ -24,10 +24,9 @@ static func plan(start_world: Vector2, goal_world: Vector2, formation_type: Stri
 		probe.observe_microseconds("formation.corridor.search", Time.get_ticks_usec() - started)
 		started = Time.get_ticks_usec()
 	var bend_cells: Dictionary = {}
-	# A direct route has no bends. For an obstacle detour use the existing native
-	# smoother instead of repeatedly tracing long candidate lines in GDScript.
+	# Widths, modes and bends must describe the same chosen detour.
 	if not direct:
-		var smoothed: Array[Vector2i] = pathfinder.find_smoothed_cell_path(start, goal, movement_domain, restriction_id, member_radius) if pathfinder.uses_native_kernel() else pathfinder.smooth_cells(cells, movement_domain, restriction_id, member_radius)
+		var smoothed: Array[Vector2i] = pathfinder.smooth_cells(cells, movement_domain, restriction_id, member_radius)
 		for cell in smoothed: bend_cells[cell] = true
 	if probe != null:
 		probe.observe_microseconds("formation.corridor.smoothing", Time.get_ticks_usec() - started)
@@ -87,6 +86,8 @@ static func member_waypoint_sets(plan_data: Dictionary, member_count: int, forma
 	for _slot_id in range(member_count): result.append([])
 	var columns: Array = plan_data.get("columns", [])
 	var modes: Array = plan_data.get("modes", [])
+	var preferred := Geometry.local_slots(member_count, formation_type, spacing)
+	var lateral_order: Array = []
 	var previous_columns := 0
 	for index in range(route.size()):
 		var mode := String(modes[index]) if index < modes.size() else "preferred"
@@ -94,7 +95,7 @@ static func member_waypoint_sets(plan_data: Dictionary, member_count: int, forma
 		var is_final := index == route.size() - 1
 		var turn := bool(plan_data.get("bends", {}).get(index, false))
 		if count != previous_columns or is_final or turn:
-			var local := Geometry.ranks(member_count, count, spacing) if count > 0 else Geometry.local_slots(member_count, formation_type, spacing)
+			var local := Geometry.ranks(member_count, count, spacing) if count > 0 else preferred.duplicate()
 			var forward := _world_route_direction(route, index)
 			if is_final and plan_data.has("deployment_local"):
 				local.assign(plan_data["deployment_local"])
@@ -106,7 +107,17 @@ static func member_waypoint_sets(plan_data: Dictionary, member_count: int, forma
 				# Projecting all rank depths onto a bend sent the head past the goal
 				# and the tail backwards, often outside the map for large armies.
 				# Ranks follow the same lanes and deploy only at their final homes.
-				for slot_id in range(local.size()): local[slot_id].y = 0.0
+				if count > 1:
+					# Keep the lateral order of the home slots as the gate narrows.
+					# Packing by row index would make adjacent ranks cross lanes.
+					if lateral_order.is_empty():
+						lateral_order = range(member_count)
+						lateral_order.sort_custom(func(a, b): return preferred[a].x < preferred[b].x if preferred[a].x != preferred[b].x else a < b)
+					var lanes: Array = local.map(func(offset): return offset.x)
+					lanes.sort()
+					for rank in range(member_count): local[lateral_order[rank]] = Vector2(lanes[rank], 0)
+				else:
+					for slot_id in range(local.size()): local[slot_id].y = 0.0
 			var slots := Geometry.world_slots(local, route[index], forward)
 			for slot_id in range(member_count): result[slot_id].append(slots[slot_id])
 		previous_columns = count

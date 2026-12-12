@@ -1489,7 +1489,7 @@ Vector4 RoRReadModelKernel::advance_motion_internal(Dictionary unit, Object *mov
         portion_started = now;
     };
     const double base_speed = unit[speed_key], cohesion = unit[scale_key];
-    const Vector4 motion = kernel->calculate_movement(prepared ? prepared->id : int64_t(unit[id_key]), target, base_speed, cohesion, delta);
+    const Vector4 motion = kernel->calculate_movement_from(prepared ? prepared->id : int64_t(unit[id_key]), position, target, base_speed, cohesion, delta);
     observe_portion(0);
     const int state = int(std::llround(motion.z));
     if (state < 0 || state == 2) return Vector4(-1, 0, 0, 0);
@@ -1671,14 +1671,15 @@ Vector3 RoRReadModelKernel::formation_yield_velocity(Dictionary unit, const Arra
     static const Variant radius("footprint_radius"), domain("movement_domain"), restriction("terrain_restriction");
     static const StringName resolve("_native_kernel_for");
     if (delta <= 0.0 || unit.is_read_only()) return Vector3(0, 0, -1);
-    const int64_t own_id = unit[id];
+    static const Variant group_key("formation_group_id");
+    const int64_t own_id = unit[id], own_group = unit.get(group_key, -1);
     const Vector2 position = unit[pos];
     bool blocked = false;
     for (int64_t i = 0; i < neighbors.size(); ++i) {
         if (neighbors[i].get_type() != Variant::DICTIONARY) return Vector3(0, 0, -1);
         const Dictionary other = neighbors[i];
-        // Deterministic right-of-way by id across friendly formations (mirrors
-        // the script reference): head-on groups in a gate let lower ids pass.
+        // Opposing formations use the ordered passing-place route in recovery.
+        if (int64_t(other.get(group_key, -1)) != own_group) continue;
         if (int64_t(other[id]) >= own_id || int64_t(other[ticks]) < 4) continue;
         if (int64_t(other.get(team_key, 0)) != int64_t(unit.get(team_key, 0))) continue;
         if (Vector2(other[pos]).distance_to(position) > 1.5) continue;

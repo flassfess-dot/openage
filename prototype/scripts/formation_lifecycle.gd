@@ -9,9 +9,10 @@ const REGROUP := "REGROUP"
 const REFORM := "REFORM"
 const DISBAND := "DISBAND"
 const SLOT_TOLERANCE := 0.22
+const SETTLE_TICKS := 3
 
 
-static func evaluate(group, members: Array, target_provider: Callable = Callable()) -> Dictionary:
+static func evaluate(group, members: Array, tick: int, target_provider: Callable = Callable()) -> Dictionary:
 	var previous := String(group.state)
 	if members.is_empty():
 		return transition(group, DISBAND, "no_members")
@@ -37,6 +38,7 @@ static func evaluate(group, members: Array, target_provider: Callable = Callable
 
 	if has_combat:
 		desired = ENGAGED
+		group.hold_until_tick = tick + SETTLE_TICKS
 		reason = "member_engaged"
 		group.engagement_forward = _engagement_forward(group, members, target_provider)
 	else:
@@ -53,17 +55,19 @@ static func evaluate(group, members: Array, target_provider: Callable = Callable
 					desired = TRAVEL
 					reason = "new_route"
 			ENGAGED:
-				desired = REGROUP
-				reason = "contact_ended"
+				if tick >= group.hold_until_tick:
+					desired = REGROUP
+					reason = "contact_ended"
 			REGROUP:
 				if at_slots and not any_moving:
 					desired = REFORM
+					group.hold_until_tick = tick + SETTLE_TICKS
 					reason = "members_regrouped"
 			REFORM:
 				if not at_slots or any_moving:
 					desired = REGROUP
 					reason = "reform_interrupted"
-				elif int(group.state_ticks) >= 1:
+				elif tick >= group.hold_until_tick:
 					desired = DEPLOY
 					reason = "formation_ready"
 

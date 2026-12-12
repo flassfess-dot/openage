@@ -65,6 +65,9 @@ func test_aligned_group_uses_shared_motion() -> void:
 	assert_equal(first["formation_shared_motion"], true, "aligned safe member enters shared motion")
 	assert_equal(second["formation_shared_motion"], true, "whole aligned group enters shared motion")
 	assert_equal(first["formation_shared_isolated"], true, "distant formation skips redundant member queries")
+	var strips := {int(first.id): {"open": true, "rectangle_open": false, "grid_revision": 5}, int(second.id): {"open": true, "rectangle_open": false, "grid_revision": 5}}
+	FormationCohesion.update([first, second], Callable(), strips, 5)
+	assert_equal(first["formation_shared_isolated"], false, "individually clear lanes keep contact resolution enabled")
 	var outsider := moving_unit(12, 3.5, 13.5)
 	outsider["formation_group_id"] = -1
 	FormationCohesion.update([first, second, outsider])

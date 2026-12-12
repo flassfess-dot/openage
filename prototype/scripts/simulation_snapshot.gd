@@ -306,6 +306,7 @@ static func _formation_groups(source: Dictionary) -> Array:
 			"assignments": group.assignments.duplicate(true),
 			"state": String(group.state),
 			"state_ticks": int(group.state_ticks),
+			"hold_until_tick": int(group.hold_until_tick),
 			"lifecycle_revision": int(group.lifecycle_revision),
 			"last_transition_reason": String(group.last_transition_reason),
 			"slot_constraint_mode": String(group.slot_constraint_mode),

@@ -18,10 +18,13 @@ static func configure(unit: Dictionary, source: Dictionary, graphics: Dictionary
 
 static func advance(unit: Dictionary, direction: Vector2, delta: float) -> bool:
 	var remaining := maxf(0.0, float(unit.master_turn_wait)) - maxf(0.0, delta)
-	var step := TAU / int(unit.master_turn_angle_count)
+	var step := TAU / maxi(1, int(unit.master_turn_angle_count))
 	# A degenerate (zero/negative) turn period from an old save must still pace
 	# the turn one step per wait interval instead of snapping instantly.
-	var period := maxf(0.001, float(unit.components.movement.turn_speed))
+	var period := float(unit.components.movement.turn_speed)
+	if period <= 0.0:
+		period = 0.05
+		remaining = maxf(0.0, remaining)
 	var angle := float(unit.master_turn_angle)
 	var gap := angle_difference(angle, direction.angle())
 	while not direction.is_zero_approx() and absf(gap) > step * 0.5 + 0.000001 and remaining <= 0.000001:
