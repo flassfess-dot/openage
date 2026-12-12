@@ -200,7 +200,7 @@ static func has_known_deposit_route(worker: Dictionary, buildings: Array, snapsh
 			if kind not in allowed: continue
 		elif type_id not in building.get("ai_drop_resources", [0, 1, 2, 3]): continue
 		compatible = true
-		var half_size: Variant = building.get("footprint", {}).get("half_size", building.get("ai_profile", {}).get("footprint_half_size"))
+		var half_size: Variant = building.get("ai_drop_site_half_size", building.get("footprint", {}).get("half_size", building.get("ai_profile", {}).get("footprint_half_size")))
 		# Compact AI rows omit render footprints. Unknown dimensions cannot
 		# prove a depot disconnected; real own profiles provide the exact size.
 		if not half_size is Vector2: return true

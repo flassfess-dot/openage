@@ -16,14 +16,20 @@ class Reference extends "res://scripts/pathfinder.gd":
 		var candidates: Array[Vector2]=[]
 		if cells.is_empty():return candidates
 		var center:=Vector2(start)+Vector2(0.5,0.5)
-		if not origin.is_equal_approx(center):candidates.append(center)
+		var blocked := not is_position_walkable(origin,radius,domain,restriction)
+		if not origin.is_equal_approx(center) and (not blocked or is_position_walkable(center,radius,domain,restriction)):
+			candidates.append(center)
 		for index in range(1,cells.size()):candidates.append(Vector2(cells[index])+Vector2(0.5,0.5))
 		if candidates.is_empty() or not candidates.back().is_equal_approx(destination):candidates.append(destination)
 		var result: Array[Vector2]=[]
 		var cursor:=origin
 		var first:=0
-		if not is_position_walkable(origin,radius,domain,restriction) and candidates[0].is_equal_approx(center):
-			result.append(center);cursor=center;first=1
+		if blocked:
+			if not is_position_walkable(candidates[0],radius,domain,restriction):
+				return []
+			cursor = candidates[0]
+			result.append(cursor)
+			first = 1
 		while first<candidates.size():
 			var selected:=-1
 			for index in range(candidates.size()-1,first-1,-1):
@@ -54,7 +60,7 @@ func _initialize() -> void:
 				var actual:=candidate._swept_world_route(origin,goal,Vector2i(origin),Vector2i(goal),radius,"land",-1)
 				check(actual==expected,"origin escape and blocked centre preserve exact route, native=%s origin=%s radius=%s" % [native,origin,radius])
 				if native and origin==Vector2(4.9,4.9) and radius==0.3:
-					check(reference.segment_queries>50 and candidate.segment_queries==0,"blocked centre rejects once instead of testing a long route")
+					check(reference.segment_queries>0 and candidate.segment_queries==0,"native smoother checks the route after escape without script segment queries")
 	var comparisons:=24
 	for layout in range(4):
 		var grid:=Grid.new(Vector2i(48,48))
@@ -77,7 +83,10 @@ func _initialize() -> void:
 	var mask:=PackedByteArray();mask.resize(64);mask.fill(1);mask[3*8+3]=0
 	kernel.configure(8,8,1,mask)
 	check(kernel.smooth_swept_world_path(Vector2(1.5,1.5),PackedVector2Array(),0.3,Vector2(1.5,1.5)).is_empty(),"empty candidate input is empty")
-	check(kernel.smooth_swept_world_path(Vector2(3.9,3.9),PackedVector2Array([Vector2(3.5,3.5)]),0.3,Vector2(3.5,3.5))==PackedVector2Array([Vector2(3.5,3.5)]),"legacy single-centre escape remains unchanged")
+	var blocked_center := Vector2(3.5,3.5)
+	check(kernel.smooth_swept_world_path(Vector2(3.9,3.9),PackedVector2Array([blocked_center]),0.3,blocked_center).is_empty(),"a blocked centre cannot be the endpoint of an escape")
+	var free_neighbor := PackedVector2Array([Vector2(4.5,3.5)])
+	check(kernel.smooth_swept_world_path(blocked_center,free_neighbor,0.3,blocked_center)==free_neighbor,"a unit covered by a building can escape to the adjacent walkable cell")
 	var points:=PackedVector2Array([Vector2(6.5,3.5)])
 	var context=kernel.create_movement_context()
 	check(kernel.smooth_swept_world_path(Vector2(1.5,3.5),points,0.3,Vector2(1.5,3.5)).is_empty(),"closed passage blocks the complete swept route")

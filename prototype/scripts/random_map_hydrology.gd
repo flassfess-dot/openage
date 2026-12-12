@@ -38,7 +38,7 @@ static func build(size: Vector2i, terrain: Array[int], fields: Dictionary, seed:
 	var fords := _fords(size, terrain, fields, rivers, lakes, seed)
 	Rivers.apply(terrain, rivers)
 	rivers["surface"] = RiverSurface.build(size, original, rivers, lakes, fords)
-	RiverSurface.classify(size,rivers,lakes,fords)
+	RiverSurface.classify(size, rivers, lakes, fords, bool(options.get("legacy_river_shelves", false)))
 	Rivers.apply(terrain,rivers)
 	rivers.erase("drainage")
 	rivers["ford_count"] = fords.size()

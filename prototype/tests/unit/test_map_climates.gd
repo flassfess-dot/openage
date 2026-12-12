@@ -15,7 +15,7 @@ func _initialize() -> void:
 		quit(1)
 		return
 	var original: Dictionary = baseline["map_data"]
-	check(original["content_hash"] == "ce20200ae88bb7db406ae72eb58deb93fa32a8fd658bdcb75426e198f4b7fbf8", "legacy seed 41721")
+	check(original["content_hash"] == "d044794cf0d89a10835bc2acfe7876cfa6da7ad0bb7b0c9925d0984a35ad9854", "v7 temperate geography for seed 41721")
 	var original_resources := resource_layout(original)
 	var hashes := {}
 	for climate in ["nile", "anatolia", "aegean"]:

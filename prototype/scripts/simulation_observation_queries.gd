@@ -155,6 +155,8 @@ static func enrich(world, snapshot: Dictionary, options: Dictionary = {}) -> Dic
 					fields["command_options"] = building_command_options(world,source,team,options,options.get("foundation_units",units),profile_cache)
 				if bool(options.get("include_ai_profiles", false)):
 					fields["ai_drop_site"] = world.entity_has_behavior_tag(source, "drop_site")
+					if fields["ai_drop_site"] and source.get("footprint", {}).has("half_size"):
+						fields["ai_drop_site_half_size"] = source["footprint"]["half_size"]
 					var accepted: Array = []
 					for type_id in range(4):
 						if world.dropoff_accepts_resource(source, type_id): accepted.append(type_id)

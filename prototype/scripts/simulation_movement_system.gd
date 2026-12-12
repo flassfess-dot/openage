@@ -1492,7 +1492,7 @@ func assign_unit_waypoints(unit: Dictionary, waypoints: Array[Vector2], destinat
 		simulation_world.set_entity_field(unit, "path_grid_revision", int(path_result["grid_revision"]))
 		var segment: Array[Vector2] = path_result["path"]
 		if segment.is_empty():
-			return _fail_group_route(unit)
+			return _fail_group_route(unit, clamped_target.is_equal_approx(reserved_destination))
 		for waypoint in segment:
 			if combined.is_empty() or combined[combined.size() - 1].distance_squared_to(waypoint) > 0.0001:
 				combined.append(waypoint)
@@ -1502,7 +1502,7 @@ func assign_unit_waypoints(unit: Dictionary, waypoints: Array[Vector2], destinat
 	# Publish only complete routes. A reachable prefix or a substituted final
 	# endpoint cannot fulfil the member's reserved formation destination.
 	if cursor.distance_squared_to(reserved_destination) > 0.001225:
-		return _fail_group_route(unit)
+		return _fail_group_route(unit, true)
 	simulation_world.set_entity_field(unit, "path", combined)
 	simulation_world.set_entity_field(unit, "path_index", 0)
 	if combined.is_empty():
@@ -1521,10 +1521,10 @@ func assign_unit_waypoints(unit: Dictionary, waypoints: Array[Vector2], destinat
 	return true
 
 
-func _fail_group_route(unit: Dictionary) -> bool:
+func _fail_group_route(unit: Dictionary, missed_final_slot: bool) -> bool:
 	# A formation slot can lie beyond an impassable edge. Keep the manual move
 	# intent and approach its reachable boundary instead of dropping the order.
-	if String(unit.get("task", "")) in ["move", "attack_move"]:
+	if missed_final_slot and int(unit.get("formation_group_id", -1)) >= 0 and String(unit.get("task", "")) in ["move", "attack_move"]:
 		return assign_unit_destination(unit, Vector2(unit["destination"]), false)
 	world.halt_unit(unit, "no_group_route")
 	world.set_entity_field(unit, "path_status", "unreachable")

@@ -120,7 +120,7 @@ static func _riffle(samples: PackedFloat32Array, grid: Vector2i, ford: Dictionar
 			samples[at+2] = lerpf(samples[at+2],0.12,amount)
 			samples[at+3] = maxf(samples[at+3],amount*0.8)
 
-static func classify(size: Vector2i, rivers: Dictionary, lakes: Array, fords: Array) -> void:
+static func classify(size: Vector2i, rivers: Dictionary, lakes: Array, fords: Array, legacy_shelves: bool = false) -> void:
 	var shape: Dictionary = rivers["surface"]
 	var protected := _protected_water_cells(size.x, lakes, fords)
 	var types: PackedInt32Array = rivers["terrain_types"]
@@ -129,14 +129,26 @@ static func classify(size: Vector2i, rivers: Dictionary, lakes: Array, fords: Ar
 		var point := Vector2(i%size.x,i/size.x)+Vector2.ONE*0.5
 		var field := sample(shape,point)
 		if field.y < 0.9:
-			if types[i] == 4: types[i] = 1
+			if not legacy_shelves and types[i] == 4: types[i] = 1
 		elif field.z < -0.045:
 			types[i] = GRAVEL if field.w > 0.5 else SILT
+		elif legacy_shelves and field.z < 0.65 and _level_shelf(size, i, rivers["surface_levels"]):
+			# Version 6 included level shallow shelves in the published map hash.
+			types[i] = 4
 		else:
 			# Navigable water can be visually shallow. Tile 4 is reserved for
 			# crossings with graded approaches, recorded explicitly in fords.
 			types[i] = 22 if field.z > 1.40 else 1
 	rivers["terrain_types"] = types
+
+
+static func _level_shelf(size: Vector2i, index: int, levels: PackedInt32Array) -> bool:
+	var center := Vector2i(index % size.x, index / size.x)
+	for y in range(maxi(0, center.y - 1), mini(size.y, center.y + 2)):
+		for x in range(maxi(0, center.x - 1), mini(size.x, center.x + 2)):
+			var level := levels[y * size.x + x]
+			if level >= 0 and level != levels[index]: return false
+	return true
 
 
 static func repair_legacy_crossings(map: Dictionary) -> PackedInt32Array:

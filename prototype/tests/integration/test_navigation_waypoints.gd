@@ -19,7 +19,7 @@ func _initialize() -> void:
 			test_duplicate_waypoints_and_zero_distance(native, domain)
 			test_legacy_corner_escape(native, domain)
 			test_off_centre_path_endpoints(native, domain)
-		test_rejected_formation_and_next_queued_order(native)
+		test_formation_boundary_and_next_queued_order(native)
 		test_global_repath_clears_active_planner(native)
 		test_waypoint_reproducibility(native)
 	for failure in failures: push_error(failure)
@@ -125,24 +125,29 @@ func test_duplicate_waypoints_and_zero_distance(native: bool, domain: String) ->
 	world.task_coordinator.shutdown()
 
 
-func test_rejected_formation_and_next_queued_order(native: bool) -> void:
+func test_formation_boundary_and_next_queued_order(native: bool) -> void:
 	var world = make_world(native, "land", true)
 	var unit := add_member(world, "land", Vector2(5.5, 8.5))
 	world.set_entity_field(unit, "task", "idle")
 	var controller := Controller.new(world)
 	controller.set_speed_multiplier(1.0)
 	var ids: Array[int] = [int(unit["id"])]
-	var failed := Commands.FormationMoveCommand.new(1, ids, Vector2(18.5, 8.5), "LINE", Vector2.RIGHT)
-	controller.enqueue_command(failed, false, 1)
+	var beyond_barrier := Commands.FormationMoveCommand.new(1, ids, Vector2(18.5, 8.5), "LINE", Vector2.RIGHT)
+	controller.enqueue_command(beyond_barrier, false, 1)
 	controller.tick_index = 1
 	controller.process_commands()
-	check(not bool(controller.get_command_result(failed.sequence_id)["accepted"]), "public formation command reports rejection")
-	check(bool(Orders.current(unit)["completed"]) and unit["reserved_destination"] == null, "rejected formation leaves a completed order and no reservation")
+	check(bool(controller.get_command_result(beyond_barrier.sequence_id)["accepted"]), "a formation can approach the reachable side of an impassable edge")
+	var boundary: Vector2 = unit["destination"]
+	check(boundary.x > 5.5 and boundary.x < 12.0 and unit["reserved_destination"] == boundary, "the formation reserves a reachable slot on its side of the barrier")
 	var next := Commands.FormationMoveCommand.new(2, ids, Vector2(8.5, 8.5), "LINE", Vector2.RIGHT)
 	next.params["queue_order"] = true
 	controller.enqueue_command(next, false, 1)
-	for tick in range(100): controller.advance_frame(0.05, 1, 2)
-	check(Vector2(unit["pos"]).distance_to(Vector2(8.5, 8.5)) < 0.04, "queued formation order physically completes after rejection")
+	var nearest := INF
+	for tick in range(300):
+		controller.advance_frame(0.05, 1, 2)
+		nearest = minf(nearest, Vector2(unit["pos"]).distance_to(boundary))
+	check(nearest < 0.04, "the first group order physically reaches its reserved boundary slot")
+	check(Vector2(unit["pos"]).distance_to(Vector2(8.5, 8.5)) < 0.04, "the following queued formation order reaches its destination")
 	check(Orders.queued(unit).is_empty() and bool(Orders.current(unit)["completed"]), "next queued order finishes cleanly")
 	world.task_coordinator.shutdown()
 
@@ -156,11 +161,16 @@ func test_global_repath_clears_active_planner(native: bool) -> void:
 	world.set_entity_field(unit, "speed", 0.0)
 	var controller := Controller.new(world)
 	controller.set_speed_multiplier(1.0)
+	var hits_before_global: int = -1
+	var request_before_global: int = -1
 	for tick in range(25):
+		if int(unit["stuck_ticks"]) == 17:
+			hits_before_global = known.cache_hits
+			request_before_global = int(unit["path_request_id"])
 		controller.advance_frame(0.05, 1, 2)
 		if int(unit["stuck_ticks"]) == 18: break
 	check(int(unit["stuck_ticks"]) == 18, "live movement reaches global recovery")
-	check(known.cache_hits == 0 and known.cache.size() == 1, "global recovery recomputes the player's route instead of using a cached result")
+	check(hits_before_global >= 0 and known.cache_hits == hits_before_global and int(unit["path_request_id"]) > request_before_global, "global recovery issues a fresh path request without taking a world-route cache hit")
 	check(world.pathfinder.cache.size() == 1, "player recovery preserves the unrelated physical planner cache")
 	world.set_entity_field(unit, "speed", 1.5)
 	for tick in range(150): controller.advance_frame(0.05, 1, 2)

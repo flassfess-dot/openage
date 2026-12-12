@@ -66,6 +66,7 @@ static func finish(size: Vector2i, terrain: Array[int], forms: Array, profile: S
 	fields["vertex_levels"] = broad_relief(size, terrain, fields, seed ^ 0x8194, profile)
 	var original_levels: Array[int] = fields["vertex_levels"].duplicate()
 	var hydro_options: Dictionary = options.get("hydrology", {}).duplicate(true)
+	hydro_options["legacy_river_shelves"] = version == LEGACY_VERSION
 	if version == VERSION:
 		var insular := profile in ["small_islands", "islands"]
 		hydro_options.merge({
