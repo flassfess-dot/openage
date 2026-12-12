@@ -22,6 +22,7 @@ func _initialize() -> void:
 	world.set_team_civilization(2, 13)
 	for resource_type in range(4):
 		world.set_resource_amount(2, resource_type, 1000)
+	world.add_building(100, "town_center", Vector2(11.5, 12.5), 2)
 	var worker: Dictionary = world.add_unit(2, "villager", Vector2(16.5, 16.5), false)
 	world.update_fog_of_war()
 

@@ -27,6 +27,8 @@ func _initialize() -> void:
 	assert_true(HUDModalOverlay.match_status_summary({"battle_over": true, "match_result": {"winner_team": 2}}).contains("команда 2"), "menu reports the winning team after victory")
 	var overlay := HUDModalOverlay.new()
 	overlay.set_named_saves([{"path": "user://saves/named/slot_a.json", "slot_name": "Рим", "tick": 42, "saved_at_unix": 0}])
+	overlay.show_menu()
+	overlay.show_section("load")
 	assert_true(overlay.named_load_options.item_count == 1 and not overlay.named_load_button.disabled, "menu exposes available named save metadata")
 	overlay.set_snapshot({"player_state": {"status": "defeated"}})
 	overlay.show_menu()

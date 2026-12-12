@@ -10,6 +10,7 @@ class Queue extends RefCounted:
 	var source_tick := 0
 	var apply_tick := 1
 	func is_prepared() -> bool: return prepared
+	func has_runnable_capture() -> bool: return active and not prepared
 class Runtime extends RefCounted:
 	var render_frame_override := -1
 	var capture_budget_override := -1
@@ -36,6 +37,10 @@ func _initialize() -> void:
 				return {"ready":true}
 			return {"ready":false})
 		owner.submit(controller,runtime,0.05,1,2,1)
+		if mode == "capture":
+			var deadline := Time.get_ticks_msec() + 5000
+			while not owner.ready() and Time.get_ticks_msec() < deadline:
+				OS.delay_msec(1)
 		var result: Dictionary=owner.take()
 		if mode=="capture":
 			check(calls[0]==3 and result["tick"]==1,"small captures complete in one handoff and elapsed time advances exactly one tick")

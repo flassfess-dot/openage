@@ -97,20 +97,21 @@ func _test_placement_boundaries(catalog) -> void:
 	var world := _world(catalog)
 	var center := Vector2(12.5, 12.5)
 	var unit: Dictionary = world.add_unit(1, "villager", center, false)
+	# Friendly movers clear a new foundation. An immobile unit must reject the exact overlap.
+	world.set_entity_field(unit, "speed", 0.0)
 	world.update_fog_of_war()
 	var occupied: Array = Footprint.building(world.unit_stats("house"), center)["occupied_cells"]
 	# Compare the conservative rejection with the original five-point overlap
 	# rule, including exact cell edges, near-edge radii, and diagonal misses.
 	for radius in [0.0, 0.3, 0.6, 1.0]:
-		unit["footprint_radius"] = radius
+		world.set_entity_field(unit, "footprint_radius", radius)
 		for x in [9.0, 10.7, 11.0, 11.7, 12.0, 12.5, 13.0, 13.7, 14.0, 14.3, 15.0]:
 			for y in [10.7, 11.0, 12.5, 14.0, 14.3]:
-				unit["pos"] = Vector2(x, y)
+				world.set_entity_field(unit, "pos", Vector2(x, y))
 				var overlaps: bool = world.mobile_footprint_overlaps_cells(unit, occupied)
 				var accepted: bool = world.can_place_foundation(1, "house", center)
 				_check(accepted == not overlaps, "placement overlap parity at %s radius=%s" % [unit["pos"], radius])
-	unit["pos"] = center
-	unit["hp"] = 0.0
+	world.set_entity_fields(unit, {"pos": center, "hp": 0.0})
 	_check(world.can_place_foundation(1, "house", center), "dead units do not obstruct construction")
 
 func _world(catalog) -> World:

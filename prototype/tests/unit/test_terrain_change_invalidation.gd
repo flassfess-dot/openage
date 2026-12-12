@@ -57,7 +57,8 @@ func test_canvas_changes(catalog) -> void:
 	world.register_forest_resource(near_tree)
 	canvas.set_view_state(1.0, Vector2.ZERO, Vector2(640, 480), world.terrain_revision)
 	check(canvas.mesh_generation > generation, "visible material change rebuilds terrain")
-	check(int(canvas.last_mesh_build_metrics.get("legacy_tiles_built", -1)) == 9, "only changed tile and its eight neighbors are recomputed")
+	var diameter := 2 * Canvas.MATERIAL_HALO + 1
+	check(int(canvas.last_mesh_build_metrics.get("legacy_tiles_built", -1)) == diameter * diameter, "only tiles in the changed material's sampling neighborhood are recomputed")
 	check(int(canvas.last_mesh_build_metrics.get("legacy_cached_tiles", 0)) > 0, "unchanged legacy drawables are reused")
 	var incremental: Array = canvas.terrain_mesh.surface_get_arrays(0)
 	canvas.terrain_drawable_cache.clear()
@@ -109,6 +110,7 @@ func test_native_samples(catalog) -> void:
 		state["calls"] += 1
 		return world.terrain_id_at_cell(cell)
 	var canvas := Canvas.new()
+	canvas.prepared_scene_enabled = false
 	canvas.async_rebuilds = false
 	canvas.configure(world.map_size, 42, catalog, world, provider, func(): return state["bounds"])
 	canvas.set_view_state(1.0, Vector2.ZERO, Vector2(640, 480), world.terrain_revision)

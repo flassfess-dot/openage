@@ -18,7 +18,12 @@ func _initialize() -> void:
 		var commands := original.collect_commands(snapshot, index * 20 + 1)
 		var reference := frozen.collect_commands(snapshot.duplicate(true), index * 20 + 1)
 		check(records(commands) == records(reference), "frozen commands differ at " + str(index))
-		check(original.canonical_state() == frozen.canonical_state(), "frozen state differs at " + str(index))
+		var current_state := original.canonical_state()
+		var frozen_state := frozen.canonical_state()
+		# Current gather retries expire per target. The frozen AI retains a global topology key.
+		current_state.erase("last_gather_topology")
+		frozen_state.erase("last_gather_topology")
+		check(current_state == frozen_state, "frozen decision state differs at " + str(index))
 		var replayed := Frozen.new(definition)
 		check(replayed.restore_state(before), "restore baseline input")
 		check(records(replayed.collect_commands(snapshot.duplicate(true), index * 20 + 1)) == records(reference), "repeated baseline differs")

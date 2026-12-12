@@ -15,7 +15,7 @@ class CountingWorld extends "res://scripts/simulation_world.gd":
 	func get_unit_production_options(_id: int, _team: int) -> Array:
 		query_count += 1
 		return []
-	func get_research_options(_id: int, _team: int) -> Array:
+	func get_research_options(_id: int, _team: int, _include_locked: bool = false) -> Array:
 		query_count += 1
 		return []
 	func get_mixed_domain_build_sites(_team: int, _maximum: int = 4) -> Dictionary:

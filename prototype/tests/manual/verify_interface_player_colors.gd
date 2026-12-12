@@ -39,10 +39,16 @@ func run() -> void:
 			var red: Texture2D = load("res://assets/generated/%s_p2_%02d.png" % [sheet, frame])
 			check(blue != null and red != null, "%s:%d has independent original decodes" % [sheet, frame])
 			if blue == null or red == null: continue
+			var source_blue := blue.get_image()
+			var source_red := red.get_image()
+			if frame == 12 and sheet in ["building_icon_3", "building_icon_4"]:
+				# The HUD displays the 50×50 granary portrait. The source frame includes a strip beyond its right edge.
+				source_blue = source_blue.get_region(Rect2i(0, 0, 50, 50))
+				source_red = source_red.get_region(Rect2i(0, 0, 50, 50))
 			report["icons"] += 1
 			for color_index in range(1, 9):
 				var texture: Texture2D = catalog.interface_icons.texture(icon_kind, frame, color_index)
-				check_image(texture, blue, red, color_index, "%s:%d color %d" % [sheet, frame, color_index])
+				check_image(texture, source_blue, source_red, color_index, "%s:%d color %d" % [sheet, frame, color_index])
 	check(report["icons"] == 427, "all 427 original interface frames are covered")
 	check(catalog.interface_icons.texture("unit", 0, 4) == catalog.interface_icons.texture("unit", 0, 4), "repeated HUD refresh reuses the recolored texture")
 	check(catalog.interface_icons.texture("gate", 0, 4) != null, "custom gate icon recolors in the packaged runtime")
@@ -57,13 +63,11 @@ func run() -> void:
 	check(bool(report["live_hud_passed"]), "all live HUD scenarios completed")
 	finish()
 
-func check_image(texture: Texture2D, blue_texture: Texture2D, red_texture: Texture2D, color_index: int, context: String) -> void:
+func check_image(texture: Texture2D, blue: Image, red: Image, color_index: int, context: String) -> void:
 	if texture == null:
 		failures.append(context + " has no texture")
 		return
 	var actual := texture.get_image()
-	var blue := blue_texture.get_image()
-	var red := red_texture.get_image()
 	if actual.get_size() != blue.get_size():
 		failures.append(context + " changed dimensions")
 		return

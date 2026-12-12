@@ -18,6 +18,7 @@ func _run() -> void:
 	catalog.load()
 	check(catalog.enable_environment_pack(), "mixed terrain pack loads")
 	var canvas := Canvas.new()
+	canvas.prepared_scene_enabled = false
 	root.add_child(canvas)
 	var elevation := Elevation.new(Vector2i(400, 400))
 	var visible := [Rect2i(80, 80, 4, 4)]

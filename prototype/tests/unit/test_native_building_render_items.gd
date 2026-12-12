@@ -33,6 +33,11 @@ func _initialize() -> void:
 		if step==5: buildings[1]["state"]="foundation"
 		if step==7: buildings.pop_back()
 		if step==9: buildings[0]["death_phase"]="removed"
+		if step==10:
+			var region := AtlasTexture.new()
+			region.atlas = texture
+			region.region = Rect2(6, 8, 12, 16)
+			texture = region
 		if step>0:
 			var replacement: Dictionary = buildings[2].duplicate(true)
 			replacement["pos"] += Vector2(0.1,0.2)

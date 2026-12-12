@@ -23,6 +23,7 @@ func _initialize() -> void:
 	world.set_object_catalog(catalog.object_catalog_data)
 	world.set_runtime_catalog(catalog.runtime_catalog_data)
 	for resource_type in range(4): world.set_resource_amount(1, resource_type, 1000)
+	world.add_building(100, "town_center", Vector2(6.5, 6.5), 1)
 	world.add_unit(1, "villager", Vector2(10.5, 10.5), false)
 	world.add_unit(1, "villager", Vector2(16.5, 12.5), false)
 	for y in range(32):
@@ -38,7 +39,8 @@ func _initialize() -> void:
 	check(world.placement_queries == 0 and world.task_coordinator.pending.is_empty(), "owner capture neither searches placements nor submits nested work")
 	check(snapshot["build_sites"].is_empty() and snapshot["build_site_queries"].size() == 2, "deferred observation contains explicit searches instead of computed sites")
 	var input := Data.seal(Task.capture(ai, snapshot, 10))
-	check(is_same(input["snapshot"]["build_site_queries"][0]["input"]["base"], input["snapshot"]["build_site_queries"][1]["input"]["base"]), "multiple kinds share one immutable topology/occupancy capture")
+	var queries: Array = input["snapshot"]["build_site_queries"]
+	check(queries.size() == 2 and is_same(queries[0]["input"]["base"], queries[1]["input"]["base"]), "multiple kinds share one immutable topology/occupancy capture")
 	var output := Task.run(input)
 	var executor := Task.Executor.new()
 	check(executor.run(input) == output and executor.run(input) == output, "retained private planner preserves full commands, state and sites across jobs")

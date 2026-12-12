@@ -17,9 +17,9 @@ class CountingWorld:
 	func get_unit_production_options(building_id: int, team: int) -> Array:
 		train_queries += 1
 		return super.get_unit_production_options(building_id, team)
-	func get_research_options(building_id: int, team: int) -> Array:
+	func get_research_options(building_id: int, team: int, include_locked: bool = false) -> Array:
 		research_queries += 1
-		return super.get_research_options(building_id, team)
+		return super.get_research_options(building_id, team, include_locked)
 
 var failures: Array[String] = []
 var catalog

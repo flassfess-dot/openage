@@ -113,7 +113,7 @@ func verify_research_updates_active_workers(catalog) -> void:
 	assert_float(worker["carry_capacity"], 4.0, "Jihad and Woodworking both apply to the active form once")
 	world.worker_role_system.clear(worker)
 	assert_float(worker["attack_damage"], 10.0, "Jihad upgrades the Iron Age villager's ordinary attack")
-	assert_float(worker["carry_capacity"], 0.0, "clearing a researched task restores the idle form")
+	assert_float(worker["carry_capacity"], -8.0, "clearing the task restores Jihad's DAT capacity modifier on the idle form")
 	world.grant_technology(1, 111)
 	var attacks: Array = worker["components"]["combat"]["attacks"]
 	assert_true(attacks.any(func(attack): return int(attack["type_id"]) == 10 and int(attack["amount"]) == 0), "Siegecraft adds 150 to the ordinary villager's -150 wall/tower attack")

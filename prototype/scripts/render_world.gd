@@ -625,11 +625,17 @@ func _cache_resource_sprite(item: Dictionary) -> void:
 	item["sprite_screen_offset"] = Vector2(info.get("screen_offset", Vector2.ZERO))
 	var rendered_texture := sprite_atlas.texture_for(texture) if sprite_atlas_enabled else texture
 	var texture_rid := rendered_texture.get_rid()
+	var texture_size := rendered_texture.get_size()
 	var region := Rect2(Vector2.ZERO, texture.get_size())
 	if rendered_texture is AtlasTexture:
-		texture_rid = rendered_texture.atlas.get_rid()
+		if rendered_texture.atlas != null:
+			texture_rid = rendered_texture.atlas.get_rid()
+			texture_size = rendered_texture.atlas.get_size()
 		region = rendered_texture.region
-	item["sprite_command"] = [rendered_texture, Rect2(anchor - Vector2(item["hotspot"]) * draw_scale, texture.get_size() * draw_scale), Color(1, 1, 1, float(item["opacity"])), texture_rid, region]
+	var command := [rendered_texture, Rect2(anchor - Vector2(item["hotspot"]) * draw_scale, texture.get_size() * draw_scale), Color(1, 1, 1, float(item["opacity"])), texture_rid, region]
+	if texture_size.x > 0 and texture_size.y > 0:
+		command.append(Rect2(region.position / texture_size, region.size / texture_size))
+	item["sprite_command"] = command
 
 
 static func _append_resource_shadow(drawables: Array, resource: Dictionary, frame_info: Dictionary, position: Vector2, screen: Vector2) -> void:

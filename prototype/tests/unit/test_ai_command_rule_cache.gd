@@ -13,9 +13,9 @@ class CountingWorld extends "res://scripts/simulation_world.gd":
 	func get_unit_production_availability(building_id: int, team: int, kind: String) -> Dictionary:
 		production_reads += 1
 		return super.get_unit_production_availability(building_id,team,kind)
-	func get_research_options(building_id: int, team: int) -> Array:
+	func get_research_options(building_id: int, team: int, include_locked: bool = false) -> Array:
 		production_reads += 1
-		return super.get_research_options(building_id,team)
+		return super.get_research_options(building_id,team,include_locked)
 	func get_research_availability(building_id: int, team: int, technology_id: int) -> Dictionary:
 		production_reads += 1
 		return super.get_research_availability(building_id,team,technology_id)

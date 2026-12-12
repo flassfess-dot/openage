@@ -35,8 +35,11 @@ func run() -> void:
 		check(game.view_offset != old_offset,"camera and detached presentation remain available during a job")
 		if index == 4:
 			var state: Dictionary = game.simulation_frame_state()
-			game._queue_local_command(Commands.MoveCommand.new(int(state["tick"])+8,[],Vector2(8,8)))
-			check(not game.simulation_owner.pending,"command entry joins the live owner before changing its queue")
+			var previous: Dictionary = game.local_command_inbox.report()
+			game._queue_local_command(Commands.MoveCommand.new(int(state["tick"])+8,[worker_id],Vector2(8,8)))
+			check(game.simulation_owner.pending and game.local_command_inbox.report()["queued"] == previous["queued"] + 1,"player input queues a command while the simulation owner is busy")
+			game.join_simulation_owner()
+			check(game.local_command_inbox.report()["delivered"] == previous["delivered"] + 1,"the pending command is delivered once when the owner returns")
 		else:
 			game.join_simulation_owner()
 		check(game.presentation_snapshot["units"] == held_units and game.presentation_snapshot["fog"]["cells"] == held_fog,"live movement and fog changes cannot mutate the displayed publication")
