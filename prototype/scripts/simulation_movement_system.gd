@@ -5,6 +5,7 @@ const NavigationKnowledge := preload("res://scripts/navigation_knowledge.gd")
 
 const Coordinates := preload("res://scripts/coordinates.gd")
 const FacingConvention := preload("res://scripts/facing_convention.gd")
+const Footprint := preload("res://scripts/footprint.gd")
 const MobileCollision := preload("res://scripts/mobile_collision.gd")
 const LocalMovement := preload("res://scripts/local_movement.gd")
 const OrderPipeline := preload("res://scripts/order_pipeline.gd")
@@ -593,14 +594,18 @@ func _advance_motion_body(unit: Dictionary, delta: float, planner, simulation_wo
 	if probe != null: probe.observe_microseconds("simulation.movement.solve", Time.get_ticks_usec() - movement_phase_started)
 	var formation_yielding := false
 	if int(unit["formation_group_id"]) >= 0 and int(unit["stuck_ticks"]) >= 4:
-		var yield_started := Time.get_ticks_usec() if probe != null else 0
-		if native_movement:
-			simulation_world.spatial_index.query_neighbors_into(unit, simulation_world.spatial_index.movement_neighbor_radius(unit), "unit", simulation_world.movement_neighbor_buffer)
-		var yielding: Variant = _formation_yield_velocity(unit, simulation_world.movement_neighbor_buffer, delta)
-		if yielding is Vector2:
-			simulation_world.set_entity_field(unit, "actual_velocity", yielding)
-			formation_yielding = true
-		if probe != null: probe.observe_microseconds("simulation.movement.formation_yield", Time.get_ticks_usec() - yield_started)
+		var combat_travel: bool = unit["task"] in ["attack", "attack_move"]
+		var forward := Vector2(unit["pos"]).direction_to(unit["target"])
+		var forward_step := Vector2(unit["actual_velocity"]).dot(forward) * delta
+		if not combat_travel or forward_step < 0.015:
+			var yield_started := Time.get_ticks_usec() if probe != null else 0
+			if native_movement:
+				simulation_world.spatial_index.query_neighbors_into(unit, simulation_world.spatial_index.movement_neighbor_radius(unit), "unit", simulation_world.movement_neighbor_buffer)
+			var yielding: Variant = _formation_yield_velocity(unit, simulation_world.movement_neighbor_buffer, delta)
+			if yielding is Vector2:
+				simulation_world.set_entity_field(unit, "actual_velocity", yielding)
+				formation_yielding = true
+			if probe != null: probe.observe_microseconds("simulation.movement.formation_yield", Time.get_ticks_usec() - yield_started)
 	if movement_reason == "local_blocked":
 		var escape_started := Time.get_ticks_usec() if probe != null else 0
 		var escape_velocity := _escape_invalid_footprint(unit, delta)
@@ -1532,13 +1537,20 @@ func _fail_group_route(unit: Dictionary, missed_final_slot: bool) -> bool:
 	return false
 
 
-func ensure_navigation_destination(unit: Dictionary, destination: Vector2) -> void:
+func ensure_navigation_destination(unit: Dictionary, destination: Vector2, close_pursuit: bool = false) -> void:
 	var previous_destination: Vector2 = unit.get("destination", unit["pos"])
-	if previous_destination.distance_squared_to(destination) <= 0.25 and not unit.get("path", []).is_empty():
-		return
 	var path: Array = unit.get("path", [])
+	var distance_squared := previous_destination.distance_squared_to(destination)
+	var retarget_distance := 0.14 if close_pursuit else 0.5
+	if not path.is_empty() and distance_squared <= retarget_distance * retarget_distance:
+		return
 	var path_index := int(unit.get("path_index", 0))
-	if not path.is_empty() and path_index >= 0 and path_index < path.size() and int(unit.get("formation_group_id", -1)) < 0 and not bool(unit.get("formation_shared_motion", false)) and Vector2i(previous_destination.floor()) == Vector2i(destination.floor()) and Vector2i(Vector2(path.back()).floor()) == Vector2i(destination.floor()):
+	var can_reuse_path := false
+	if not path.is_empty() and path_index >= 0 and path_index < path.size() and not bool(unit.get("formation_shared_motion", false)):
+		var nearby_contact := close_pursuit and path_index == path.size() - 1 and distance_squared <= 0.25
+		var same_cell := int(unit.get("formation_group_id", -1)) < 0 and Vector2i(previous_destination.floor()) == Vector2i(destination.floor()) and Vector2i(Vector2(path.back()).floor()) == Vector2i(destination.floor())
+		can_reuse_path = nearby_contact or same_cell
+	if can_reuse_path:
 		var planner = knowledge.planner(world, int(unit.get("team", 0)))
 		var final_segment_origin: Vector2 = unit["pos"] if path_index == path.size() - 1 else path[-2]
 		if int(unit.get("path_knowledge_revision", -1)) == int(planner.grid.revision) and planner.is_segment_walkable(final_segment_origin, destination, float(unit.get("footprint_radius", 0.3)), String(unit.get("movement_domain", "land")), int(unit.get("terrain_restriction", -1))):
@@ -1602,28 +1614,51 @@ func _formation_yield_velocity(unit: Dictionary, neighbors: Array, delta: float)
 
 
 func _formation_yield_velocity_script(unit: Dictionary, neighbors: Array, delta: float) -> Variant:
-	var blocker: Variant = null
+	var origin := Vector2(unit["pos"])
+	var forward := origin.direction_to(unit["target"])
+	var combat_travel: bool = unit.get("task") in ["attack", "attack_move"]
+	var blocked := false
+	var blocks_leg := false
 	for other in neighbors:
 		# Local backsteps order the members of one group. An oncoming group
 		# uses a passing place in route recovery and keeps its original order.
 		if int(other["formation_group_id"]) != int(unit["formation_group_id"]): continue
 		if int(other["id"]) >= int(unit["id"]) or int(other["stuck_ticks"]) < 4: continue
 		if int(other.get("team", 0)) != int(unit.get("team", 0)): continue
-		if Vector2(other["pos"]).distance_to(unit["pos"]) > 1.5: continue
-		if blocker == null or int(other["id"]) < int(blocker["id"]): blocker = other
-	if blocker == null: return null
+		var offset := Vector2(other["pos"]) - origin
+		if offset.length_squared() > 2.25: continue
+		blocked = true
+		if not combat_travel: break
+		if offset.dot(forward) > 0.0 and absf(offset.cross(forward)) <= Footprint.separation_distance(unit, other):
+			blocks_leg = true
+			break
+	if not blocked: return null
 	var watch: Dictionary = unit.get("navigation_progress", {})
 	if watch.is_empty() or int(watch.get("formation_yield_ticks", 0)) >= 1200: return null
-	var backwards := (Vector2(unit["pos"]) - Vector2(unit["destination"])).normalized()
+	var planner = world.pathfinder
+	var radius := float(unit["footprint_radius"])
+	var domain := String(unit["movement_domain"])
+	var restriction := int(unit["terrain_restriction"])
+	var sidestep := forward.orthogonal() * (2.0 * radius + float(unit["minimum_clearance"]))
+	# Tight corridors and ordered marches use their usual backsteps to
+	# decompress. In open combat, yield only to a body blocking this leg.
+	var open_combat: bool = combat_travel and not sidestep.is_zero_approx() and (
+		planner.is_segment_walkable(origin, origin + sidestep, radius, domain, restriction) or
+		planner.is_segment_walkable(origin, origin - sidestep, radius, domain, restriction))
+	if open_combat and not blocks_leg: return null
+	var backwards := -forward if open_combat else (origin - Vector2(unit["destination"])).normalized()
+	var angles := [PI / 2.0, -PI / 2.0] if open_combat else [0.0, PI / 4.0, -PI / 4.0, PI / 2.0, -PI / 2.0]
 	var speed := float(unit["speed"]) * float(unit["cohesion_speed_scale"])
-	var simulation_world = world
-	var planner = simulation_world.pathfinder
-	for angle in [0.0, PI / 4.0, -PI / 4.0, PI / 2.0, -PI / 2.0]:
+	# Check that a sidestep can clear a whole body width. A gap that is
+	# only one fixed step wide makes traffic alternate between two walls.
+	var clearance_time := maxf(delta, sidestep.length() / maxf(0.001, speed)) if open_combat else delta
+	for angle in angles:
 		var requested := backwards.rotated(angle) * speed
-		var velocity: Vector2 = integration_kernel.constrain_mobile_velocity(unit, requested, neighbors, delta) if native_mobile_collision_enabled and native_collision_supported else MobileCollision.constrain(unit, requested, neighbors, delta)
+		var velocity: Vector2 = integration_kernel.constrain_mobile_velocity(unit, requested, neighbors, clearance_time) if native_mobile_collision_enabled and native_collision_supported else MobileCollision.constrain(unit, requested, neighbors, clearance_time)
 		if velocity.length_squared() < speed * speed * 0.1: continue
-		var finish := Vector2(unit["pos"]) + velocity * delta
-		if planner.is_segment_walkable(unit["pos"], finish, float(unit["footprint_radius"]), String(unit["movement_domain"]), int(unit["terrain_restriction"])):
+		if open_combat and not velocity.is_equal_approx(requested): continue
+		var finish := origin + velocity * clearance_time
+		if planner.is_segment_walkable(origin, finish, radius, domain, restriction):
 			watch["formation_yield_ticks"] = int(watch.get("formation_yield_ticks", 0)) + 1
 			return velocity
 	return null

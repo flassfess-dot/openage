@@ -15,9 +15,9 @@ func _initialize() -> void:
 	world.set_gamespec(catalog.gamespec_data)
 	world.set_object_catalog(catalog.object_catalog_data)
 	world.set_runtime_catalog(catalog.runtime_catalog_data)
-	var attacker: Dictionary = world.add_unit(1,"clubman",Vector2(10,12),false)
+	var attacker: Dictionary = world.add_unit(1,"cavalry",Vector2(10,12),false)
 	var target: Dictionary = world.add_unit(2,"archer",Vector2(14,12),false)
-	world.assign_command_move([target],Vector2(20,12))
+	world.assign_command_move([target],Vector2(29,12))
 	for unused in range(8):
 		world.update_units(0.05,1,2)
 		world.rebuild_spatial_index(false)
@@ -44,12 +44,12 @@ func _initialize() -> void:
 		game.game_controller.process_commands()
 		check(attacker["task"]=="attack" and int(attacker["target_id"])==int(target["id"]),"attack reaches authoritative simulation with the moving target ID")
 		var hp: float = target["hp"]
-		world.stop_unit_motion(target)
 		for unused in range(500):
 			world.update_units(0.05,1,2)
 			world.rebuild_spatial_index(false)
 			if float(target["hp"]) < hp: break
-		check(float(target["hp"]) < hp,"attacker follows the issued target and deals damage")
+		check(float(target["hp"]) < hp,"cavalry follows the issued target and deals damage")
+		check(target["task"] == "move" and Vector2(target["actual_velocity"]).length() > 0.1,"the target is still running when the hit lands")
 	game.free()
 	for failure in failures: push_error(failure)
 	print("Moving target right-click: %d failures" % failures.size())

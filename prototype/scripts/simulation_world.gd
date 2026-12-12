@@ -1875,11 +1875,7 @@ func attack_animation_spec(unit: Dictionary) -> Dictionary:
 		var graphic_id := int(role_source.get("graphics", {}).get("attack", -1))
 		var graphic: Dictionary = graphics_catalog_data.get("graphics", {}).get(String.num_int64(graphic_id), {})
 		var event_frame := int(role_source.get("combat", {}).get("frame_delay", 0))
-		result = {
-			"damage_frame": event_frame,
-			"projectile_release_frame": event_frame,
-			"frame_rate": float(graphic.get("frame_rate", 0.1)),
-		}
+		result = _attack_clip_timing(graphic, event_frame, event_frame)
 	else:
 		var source := object_record_by_id(source_id, team)
 		if not source.is_empty():
@@ -1887,23 +1883,26 @@ func attack_animation_spec(unit: Dictionary) -> Dictionary:
 			var graphic: Dictionary = graphics_catalog_data.get("graphics", {}).get(String.num_int64(graphic_id), {})
 			if not graphic.is_empty():
 				var event_frame := int(source.get("combat", {}).get("frame_delay", 0))
-				result = {
-					"damage_frame": event_frame,
-					"projectile_release_frame": event_frame,
-					"frame_rate": float(graphic.get("frame_rate", 0.1)),
-				}
+				result = _attack_clip_timing(graphic, event_frame, event_frame)
 		if result.is_empty():
 			var stats := unit_stats(kind)
 			var fallback: Dictionary = stats.get("animations", {}).get("attack", {})
 			var default_event_frame := int(stats.get("attack_frame_delay", 0))
-			result = {
-				"damage_frame": int(fallback.get("damage_frame", default_event_frame)),
-				"projectile_release_frame": int(fallback.get("projectile_release_frame", default_event_frame)),
-				"frame_rate": float(fallback.get("frame_rate", 0.1)),
-			}
+			result = _attack_clip_timing(fallback, int(fallback.get("damage_frame", default_event_frame)), int(fallback.get("projectile_release_frame", default_event_frame)))
 	kind_cache[cache_key] = result
 	attack_animation_spec_cache[kind] = kind_cache
 	return result
+
+
+func _attack_clip_timing(graphic: Dictionary, damage_frame: int, release_frame: int) -> Dictionary:
+	var frame_rate := float(graphic.get("frame_rate", 0.1))
+	var frames := int(graphic.get("frames_per_angle", 0))
+	return {
+		"damage_frame": damage_frame,
+		"projectile_release_frame": release_frame,
+		"frame_rate": frame_rate,
+		"duration": float(frames) * maxf(0.001, frame_rate) if frames > 0 else INF,
+	}
 
 
 func spawn_projectile(attacker: Dictionary, target: Dictionary) -> Dictionary:

@@ -10,6 +10,12 @@ const OrderPipeline := preload("res://scripts/order_pipeline.gd")
 const ProjectileMotion := preload("res://scripts/projectile_motion.gd")
 const Garrison := preload("res://scripts/tower_garrison.gd")
 
+const MELEE_CONTACT_ALLOWANCE := 0.12
+const MELEE_WINDUP_ALLOWANCE := 0.45
+const PROJECTILE_WINDUP_ALLOWANCE := 0.9
+const MELEE_PURSUIT_LOOKAHEAD := 0.25
+const MELEE_PURSUIT_MAX_LEAD := 0.4
+
 var world_ref: WeakRef
 var world:
 	get:
@@ -337,21 +343,22 @@ func release_finished_combat_reservations() -> void:
 
 
 func compact_attackers_of(target_id: int) -> void:
-	# A freed contact must not leave a hole: the next ring waits out of melee
-	# reach forever while the front rank lives. Reassign the surviving mobile
-	# attackers of this target in stable id order (melee rings, ranged line).
 	if target_id < 0:
 		return
 	var target: Variant = world.find_combat_target(target_id)
-	if target == null:
+	if target == null or float(target.get("hp", 0.0)) <= 0.0:
 		return
-	var attackers: Array = []
+	var melee: Array = []
+	var has_waiting_attacker := false
 	for unit in world.unit_activity_registry.ordered_units():
-		if String(unit.get("task", "")) == "attack" and int(unit.get("target_id", -1)) == target_id and float(unit.get("hp", 0.0)) > 0.0 and not world.entity_is_static(unit):
-			attackers.append(unit)
-	if attackers.size() < 2:
-		return
-	FormationCombat.assign_slots(attackers, target)
+		if unit.get("task") != "attack" or int(unit.get("target_id", -1)) != target_id or float(unit.get("hp", 0.0)) <= 0.0:
+			continue
+		if FormationCombat.role_for(unit) == "melee" and not world.entity_is_static(unit):
+			melee.append(unit)
+			has_waiting_attacker = has_waiting_attacker or int(unit.get("combat_slot_index", -1)) >= FormationCombat.MELEE_CONTACT_SLOTS
+	# Only a melee attacker queued behind the contact ring needs the gap.
+	if has_waiting_attacker:
+		FormationCombat.assign_slots(melee, target)
 
 
 func advance_projectiles(context: Dictionary) -> void:
@@ -462,35 +469,81 @@ func _advance_target_attack_order(unit: Dictionary, delta: float, result: Dictio
 	var enemy = simulation_world.find_combat_target(int(unit.get("target_id", -1)))
 	if enemy == null or float(enemy.get("hp", 0.0)) <= 0.0:
 		simulation_world.finish_combat(unit)
-	elif simulation_world.are_teams_allied(int(unit.get("team", 0)), int(enemy.get("team", 0))):
-		simulation_world.finish_combat(unit, "target_became_allied")
-	elif _wait_for_hidden_target(unit, enemy):
 		return
-	elif not bool(unit.get("combat_pursuit", false)) and String(unit.get("stance", "passive")) == "stand_ground" and not CombatRules.is_in_range(unit, enemy):
+	if simulation_world.are_teams_allied(int(unit.get("team", 0)), int(enemy.get("team", 0))):
+		simulation_world.finish_combat(unit, "target_became_allied")
+		return
+	if _wait_for_hidden_target(unit, enemy):
+		_hold_attack_position(unit)
+		return
+	var stand_ground := not bool(unit.get("combat_pursuit", false)) and String(unit.get("stance", "passive")) == "stand_ground"
+	if stand_ground and not CombatRules.is_in_range(unit, enemy):
 		simulation_world.finish_combat(unit, "stand_ground_range")
-	elif bool(unit.get("attack_autonomous", false)) and Vector2(unit.get("combat_leash_origin", unit.get("pos", Vector2.ZERO))).distance_to(Vector2(enemy.get("pos", Vector2.ZERO))) > float(unit.get("chase_range", 0.0)) + 0.0001:
+		return
+	if bool(unit.get("attack_autonomous", false)) and Vector2(unit.get("combat_leash_origin", unit.get("pos", Vector2.ZERO))).distance_to(Vector2(enemy.get("pos", Vector2.ZERO))) > float(unit.get("chase_range", 0.0)) + 0.0001:
 		simulation_world.finish_combat(unit, "leash_exceeded")
-	else:
-		if OrderPipeline.phase(unit) == OrderPipeline.RECOVER and float(unit.get("cooldown", 0.0)) <= 0.0:
-			simulation_world.restart_entity_order(unit)
+		return
+
+	var projectile := int(unit.get("projectile_id", -1)) >= 0
+	var mobile_target: bool = not simulation_world.entity_is_static(enemy)
+	var melee_contact: bool = mobile_target and not projectile and FormationCombat.role_for(unit) == "melee" and unit.get("movement_domain") == enemy.get("movement_domain")
+	var ready := float(unit.get("cooldown", 0.0)) <= 0.0
+	var phase := OrderPipeline.phase(unit)
+	var winding_up: bool = ready and phase == OrderPipeline.PERFORM_ACTION and unit.get("anim_state") == AnimationController.ATTACK_WINDUP
+	var extra_reach := 0.0
+	if not stand_ground:
+		if melee_contact:
+			extra_reach = MELEE_WINDUP_ALLOWANCE if winding_up else MELEE_CONTACT_ALLOWANCE
+		elif projectile and mobile_target and winding_up:
+			extra_reach = PROJECTILE_WINDUP_ALLOWANCE
+
+	if not CombatRules.is_in_range(unit, enemy, extra_reach):
 		var combat_destination := FormationCombat.destination(unit, enemy)
+		if melee_contact:
+			combat_destination = _melee_pursuit_destination(unit, enemy, combat_destination)
 		simulation_world.set_entity_field(unit, "combat_destination", combat_destination)
-		var too_close := CombatRules.is_too_close(unit, enemy)
-		if not CombatRules.is_in_range(unit, enemy) or too_close:
-			simulation_world.ensure_navigation_destination(unit, combat_destination)
+		simulation_world.movement_system.ensure_navigation_destination(unit, combat_destination, melee_contact)
+		if unit["task"] == "attack":
 			result["moving"] = simulation_world.movement_system.move_unit(unit, delta)
-		else:
-			if not simulation_world.movement_system.face_unit_toward(unit, Vector2(enemy.get("pos", unit.get("pos", Vector2.ZERO))), delta):
-				simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
-				return
-			if float(unit.get("cooldown", 0.0)) <= 0.0:
-				simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
-				simulation_world.transition_entity_order(unit, OrderPipeline.PERFORM_ACTION)
-				result["animation_state"] = AnimationController.ATTACK_WINDUP
-				result["attack_target"] = enemy
-			else:
-				simulation_world.transition_entity_order(unit, OrderPipeline.RECOVER)
+		return
+
+	_hold_attack_position(unit)
+	var facing_target: bool = simulation_world.movement_system.face_unit_toward(unit, enemy["pos"], delta)
+	# Small changes in bearing or range do not restart a committed shot or swing.
+	if winding_up:
+		result["animation_state"] = AnimationController.ATTACK_WINDUP
+		result["attack_target"] = enemy
+	elif not ready:
+		simulation_world.transition_entity_order(unit, OrderPipeline.RECOVER)
+		if unit.get("anim_state") in [AnimationController.ATTACK_WINDUP, AnimationController.ATTACK_RECOVER]:
+			var duration := float(simulation_world.attack_animation_spec(unit)["duration"])
+			if float(unit["anim"]) + delta < duration:
 				result["animation_state"] = AnimationController.ATTACK_RECOVER
+	else:
+		if phase == OrderPipeline.RECOVER:
+			simulation_world.restart_entity_order(unit)
+		simulation_world.transition_entity_order(unit, OrderPipeline.FACE_TARGET)
+		if facing_target:
+			simulation_world.transition_entity_order(unit, OrderPipeline.PERFORM_ACTION)
+			result["animation_state"] = AnimationController.ATTACK_WINDUP
+			result["attack_target"] = enemy
+
+
+func _hold_attack_position(unit: Dictionary) -> void:
+	world.set_entity_field(unit, "actual_velocity", Vector2.ZERO)
+	world.set_entity_field(unit, "desired_velocity", Vector2.ZERO)
+
+
+func _melee_pursuit_destination(unit: Dictionary, target: Dictionary, contact: Vector2) -> Vector2:
+	var velocity := Vector2(target.get("actual_velocity", Vector2.ZERO))
+	var lead := (velocity * MELEE_PURSUIT_LOOKAHEAD).limit_length(MELEE_PURSUIT_MAX_LEAD)
+	if lead.is_zero_approx():
+		return contact
+	var planner = world.movement_system.knowledge.planner(world, int(unit["team"]))
+	var predicted_contact := contact + lead
+	if planner.is_segment_walkable(contact, predicted_contact, float(unit["footprint_radius"]), String(unit["movement_domain"]), int(unit["terrain_restriction"])):
+		return predicted_contact
+	return contact
 
 
 func apply_attack_frame_event(unit: Dictionary, enemy: Dictionary, player_team: int) -> void:
@@ -614,7 +667,7 @@ func spawn_projectile(attacker: Dictionary, target: Dictionary, lateral_offset: 
 		spawn += Vector2(-forward.y, forward.x) * lateral_offset
 	var ground_attack := bool(target.get("attack_ground", false))
 	var predictive_aim := bool(projectile_spec.get("smart_mode", false)) or bool(researched["predictive"]) or bool(combat.get("ballistics", false))
-	var aim: Dictionary = {"position": Vector2(target["pos"]), "roll": 0, "accurate": true} if ground_attack else ProjectileMotion.aim_position(attacker, target, speed, predictive_aim, accuracy, projectile_entity_id)
+	var aim: Dictionary = {"position": Vector2(target["pos"]), "roll": 0, "accurate": true} if ground_attack else ProjectileMotion.aim_position(int(attacker.get("id", -1)), spawn, target, speed, predictive_aim, accuracy, projectile_entity_id)
 	var destination: Vector2 = aim["position"]
 	var launch_height := float(weapon_offset[2]) if weapon_offset.size() > 2 else 0.0
 	var projectile_radius := 0.1

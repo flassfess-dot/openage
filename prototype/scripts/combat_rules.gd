@@ -97,11 +97,11 @@ static func edge_distance(attacker: Dictionary, target: Dictionary) -> float:
 	return maxf(0.0, center_distance - occupied_radius)
 
 
-static func is_in_range(attacker: Dictionary, target: Dictionary) -> bool:
+static func is_in_range(attacker: Dictionary, target: Dictionary, extra_reach: float = 0.0) -> bool:
 	var maximum_range := float(attacker.get("attack_range", 0.0))
 	var allowed_edge_distance := maximum_range if maximum_range > 1.0 else maximum_range + MELEE_CONTACT_MARGIN
 	var distance := edge_distance(attacker, target)
-	return distance <= allowed_edge_distance + 0.0001 and not is_too_close(attacker, target)
+	return distance <= allowed_edge_distance + extra_reach + 0.0001 and not is_too_close(attacker, target)
 
 
 static func is_too_close(attacker: Dictionary, target: Dictionary) -> bool:

@@ -1,6 +1,7 @@
 class_name RoRFormationCombat
 
 const MELEE_RANGE_THRESHOLD: float = 1.0
+const MELEE_CONTACT_SLOTS := 8
 const CONTACT_ARC_STEP: float = PI / 4.0
 const RANGED_LATERAL_SPACING: float = 0.75
 
@@ -31,8 +32,8 @@ static func slot_destination(unit: Dictionary, target: Dictionary, approach: Vec
 			var desired_edge_distance := maxf(0.0, stand_off - occupied_radius)
 			return _polygon_destination(unit, target, direction, desired_edge_distance)
 		return target["pos"] + approach * stand_off + lateral * offset
-	var ring := index / 8
-	var position_in_ring := index % 8
+	var ring := index / MELEE_CONTACT_SLOTS
+	var position_in_ring := index % MELEE_CONTACT_SLOTS
 	var signed_step := 0
 	if position_in_ring > 0:
 		signed_step = (position_in_ring + 1) / 2

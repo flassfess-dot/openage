@@ -15,6 +15,7 @@ func _initialize() -> void:
 	test_unique_melee_contact_slots()
 	test_building_contact_slots_clear_occupied_cells()
 	test_ranged_units_keep_distance_and_rear_line()
+	test_survivors_keep_combat_slots()
 	test_group_returns_home_after_combat()
 
 	if failures.is_empty():
@@ -56,6 +57,24 @@ func test_ranged_units_keep_distance_and_rear_line() -> void:
 		assert_true(destination.x < target["pos"].x, "ranged destination stays behind target-facing line")
 		assert_true(destination.distance_to(target["pos"]) <= archer["attack_range"] + 0.0001, "ranged destination remains in range")
 	assert_equal(unique.size(), archers.size(), "ranged positions are unique")
+
+
+func test_survivors_keep_combat_slots() -> void:
+	var world = SimulationWorld.new(Vector2i(32, 32))
+	var enemy: Dictionary = world.add_unit(2, "clubman", Vector2(12, 12), false)
+	var front: Dictionary = world.add_unit(1, "clubman", Vector2(7, 11), false)
+	var flank: Dictionary = world.add_unit(1, "clubman", Vector2(8, 13), false)
+	var first_archer: Dictionary = world.add_unit(1, "archer", Vector2(6, 11), false)
+	var second_archer: Dictionary = world.add_unit(1, "archer", Vector2(6, 13), false)
+	world.assign_command_attack([front, flank, first_archer, second_archer], int(enemy["id"]))
+	var flank_contact: Vector2 = flank["combat_destination"]
+	var archer_position: Vector2 = second_archer["combat_destination"]
+	for unit in [front, flank, first_archer, second_archer]:
+		world.refresh_unit_activity(unit)
+	world.begin_entity_death(front, {"entity_id": int(enemy["id"]), "team": 2})
+	world.begin_entity_death(first_archer, {"entity_id": int(enemy["id"]), "team": 2})
+	assert_equal(flank["combat_destination"], flank_contact, "an unqueued melee line keeps its approach after a loss")
+	assert_equal(second_archer["combat_destination"], archer_position, "a firing line holds position after a loss")
 
 
 func test_building_contact_slots_clear_occupied_cells() -> void:

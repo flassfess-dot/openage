@@ -1493,16 +1493,19 @@ Vector4 RoRReadModelKernel::advance_motion_internal(Dictionary unit, Object *mov
     observe_portion(0);
     const int state = int(std::llround(motion.z));
     if (state < 0 || state == 2) return Vector4(-1, 0, 0, 0);
+    const Vector2 difference = target - position;
     Vector3 yielding;
     if (group_yield) {
-        // This helper reads position/radius/speed and the supplied neighbors,
-        // not this unit's desired/actual velocity. Resolve before writing so
+        const String task = unit[task_key];
+        const bool combat_travel = task == ROR_TEXT("attack") || task == ROR_TEXT("attack_move");
+        // Let combatants advance on a clear step. Resolve before writing so
         // an unsupported planner/watch still falls back without partial edits.
-        yielding = formation_yield_velocity(unit, *neighbors, delta, planner);
+        if (!combat_travel || Vector2(motion.x, motion.y).dot(difference.normalized()) * delta < 0.015) {
+            yielding = formation_yield_velocity(unit, *neighbors, delta, planner);
+            if (yielding.z < 0.0) return Vector4(-1, 0, 0, 0);
+        }
         observe_portion(1);
-        if (yielding.z < 0.0) return Vector4(-1, 0, 0, 0);
     }
-    const Vector2 difference = target - position;
     const double speed = std::max(0.0, group_yield ? double(unit[speed_key]) * double(unit[scale_key]) : base_speed * cohesion);
     const Vector2 desired = difference.length_squared() > 0.000001 ? difference.normalized() * speed : Vector2();
     if (active_movement_batch && active_movement_batch->typed_motion) {
@@ -1666,15 +1669,19 @@ Vector2 RoRReadModelKernel::constrain_mobile_velocity(const Dictionary &unit, co
 }
 
 Vector3 RoRReadModelKernel::formation_yield_velocity(Dictionary unit, const Array &neighbors, double delta, Object *planner) const {
-    static const Variant id("id"), ticks("stuck_ticks"), pos("pos"), destination("destination"), team_key("team");
+    static const Variant id("id"), ticks("stuck_ticks"), pos("pos"), destination("destination"), target("target"), team_key("team"), task_key("task");
     static const Variant progress("navigation_progress"), yield_ticks("formation_yield_ticks"), speed_key("speed"), scale("cohesion_speed_scale");
-    static const Variant radius("footprint_radius"), domain("movement_domain"), restriction("terrain_restriction");
+    static const Variant radius("footprint_radius"), clearance("minimum_clearance"), domain("movement_domain"), restriction("terrain_restriction");
     static const StringName resolve("_native_kernel_for");
     if (delta <= 0.0 || unit.is_read_only()) return Vector3(0, 0, -1);
     static const Variant group_key("formation_group_id");
     const int64_t own_id = unit[id], own_group = unit.get(group_key, -1);
     const Vector2 position = unit[pos];
+    const Vector2 forward = position.direction_to(unit[target]);
+    const String task = unit.get(task_key, String());
+    const bool combat_travel = task == ROR_TEXT("attack") || task == ROR_TEXT("attack_move");
     bool blocked = false;
+    bool blocks_leg = false;
     for (int64_t i = 0; i < neighbors.size(); ++i) {
         if (neighbors[i].get_type() != Variant::DICTIONARY) return Vector3(0, 0, -1);
         const Dictionary other = neighbors[i];
@@ -1682,8 +1689,16 @@ Vector3 RoRReadModelKernel::formation_yield_velocity(Dictionary unit, const Arra
         if (int64_t(other.get(group_key, -1)) != own_group) continue;
         if (int64_t(other[id]) >= own_id || int64_t(other[ticks]) < 4) continue;
         if (int64_t(other.get(team_key, 0)) != int64_t(unit.get(team_key, 0))) continue;
-        if (Vector2(other[pos]).distance_to(position) > 1.5) continue;
+        const Vector2 offset = Vector2(other[pos]) - position;
+        if (offset.length_squared() > 2.25) continue;
         blocked = true;
+        if (!combat_travel) break;
+        const double separation = double(unit.get(radius, 0.3)) + double(other.get(radius, 0.3)) +
+            std::max(double(unit.get(clearance, 0.06)), double(other.get(clearance, 0.06)));
+        if (offset.dot(forward) > 0.0 && std::abs(offset.cross(forward)) <= separation) {
+            blocks_leg = true;
+            break;
+        }
     }
     if (!blocked) return Vector3();
     Dictionary watch = unit.get(progress, Dictionary());
@@ -1694,14 +1709,26 @@ Vector3 RoRReadModelKernel::formation_yield_velocity(Dictionary unit, const Arra
     const Variant resolved = RoRScriptBoundaryProfile::call(planner, resolve, unit[domain], unit[restriction]);
     const RoRPathKernel *kernel = resolved.get_type() == Variant::OBJECT ? Object::cast_to<RoRPathKernel>(static_cast<Object *>(resolved)) : nullptr;
     if (!kernel || !kernel->is_configured()) return Vector3(0, 0, -1);
-    const Vector2 backwards = (position - Vector2(unit[destination])).normalized();
+    const double own_radius = unit[radius];
+    const Vector2 sidestep = forward.orthogonal() * (2.0 * own_radius + double(unit.get(clearance, 0.06)));
+    const bool open_combat = combat_travel && !sidestep.is_zero_approx() &&
+        (kernel->is_segment_walkable(position, position + sidestep, own_radius) ||
+         kernel->is_segment_walkable(position, position - sidestep, own_radius));
+    if (open_combat && !blocks_leg) return Vector3();
+    const Vector2 backwards = open_combat ? -forward : (position - Vector2(unit[destination])).normalized();
     const double speed = double(unit[speed_key]) * double(unit[scale]);
     constexpr double pi = 3.1415926535897932384626433832795;
-    for (double angle : {0.0, pi / 4.0, -pi / 4.0, pi / 2.0, -pi / 2.0}) {
-        const Vector2 requested = backwards.rotated(real_t(angle)) * speed;
-        const Vector2 velocity = constrain_mobile_velocity(unit, requested, neighbors, delta);
+    constexpr double side_angles[] = {pi / 2.0, -pi / 2.0};
+    constexpr double backstep_angles[] = {0.0, pi / 4.0, -pi / 4.0, pi / 2.0, -pi / 2.0};
+    const double clearance_time = open_combat ? std::max(delta, double(sidestep.length()) / std::max(0.001, speed)) : delta;
+    const double *angles = open_combat ? side_angles : backstep_angles;
+    const int angle_count = open_combat ? 2 : 5;
+    for (int i = 0; i < angle_count; ++i) {
+        const Vector2 requested = backwards.rotated(real_t(angles[i])) * speed;
+        const Vector2 velocity = constrain_mobile_velocity(unit, requested, neighbors, clearance_time);
         if (velocity.length_squared() < speed * speed * 0.1) continue;
-        if (kernel->is_segment_walkable(position, position + velocity * delta, double(unit[radius]))) {
+        if (open_combat && !velocity.is_equal_approx(requested)) continue;
+        if (kernel->is_segment_walkable(position, position + velocity * clearance_time, own_radius)) {
             watch[yield_ticks] = int64_t(watch.get(yield_ticks, 0)) + 1;
             return Vector3(velocity.x, velocity.y, 1);
         }

@@ -16,23 +16,35 @@ static func spawn_position(attacker: Dictionary, target_position: Vector2, weapo
 	return origin + right * lateral + forward * forward_offset
 
 
-static func aim_position(attacker: Dictionary, target: Dictionary, projectile_speed: float, smart_mode: bool, accuracy: int, projectile_entity_id: int) -> Dictionary:
-	var origin: Vector2 = attacker.get("pos", Vector2.ZERO)
+static func aim_position(attacker_id: int, origin: Vector2, target: Dictionary, projectile_speed: float, predictive: bool, accuracy: int, projectile_entity_id: int) -> Dictionary:
 	var target_position: Vector2 = target.get("pos", Vector2.ZERO)
-	if smart_mode and projectile_speed > 0.0:
-		var travel_time := origin.distance_to(target_position) / projectile_speed
-		var target_velocity: Vector2 = target.get("actual_velocity", Vector2.ZERO)
-		target_position += target_velocity * travel_time
-	var roll := posmod(projectile_entity_id * 1103515245 + int(attacker.get("id", 0)) * 12345 + int(target.get("id", 0)) * 2654435761, 100)
+	var target_id := int(target.get("id", 0))
+	if predictive and projectile_speed > 0.0:
+		var velocity := Vector2(target.get("actual_velocity", Vector2.ZERO))
+		target_position += velocity * _intercept_time(target_position - origin, velocity, projectile_speed)
+	var roll := posmod(projectile_entity_id * 1103515245 + attacker_id * 12345 + target_id * 2654435761, 100)
 	var accurate := roll < clampi(accuracy, 0, 100)
 	if not accurate:
 		var direction := (target_position - origin).normalized()
 		if direction == Vector2.ZERO:
 			direction = Vector2.RIGHT
-		var side := -1.0 if posmod(projectile_entity_id + int(target.get("id", 0)), 2) == 0 else 1.0
+		var side := -1.0 if posmod(projectile_entity_id + target_id, 2) == 0 else 1.0
 		var miss_distance := maxf(0.5, float(target.get("footprint_radius", 0.3)) * 2.0 + 0.2)
 		target_position += Vector2(-direction.y, direction.x) * miss_distance * side
 	return {"position": target_position, "accurate": accurate, "roll": roll}
+
+
+static func _intercept_time(offset: Vector2, velocity: Vector2, speed: float) -> float:
+	# Solve |offset + velocity * time| = speed * time from the launch point.
+	var distance_squared := offset.length_squared()
+	var along := offset.dot(velocity)
+	var discriminant := along * along + (speed * speed - velocity.length_squared()) * distance_squared
+	var direct_time := sqrt(distance_squared) / speed
+	if discriminant >= 0.0:
+		var denominator := sqrt(discriminant) - along
+		if denominator > 0.000001:
+			return minf(distance_squared / denominator, direct_time * 2.0)
+	return direct_time
 
 
 static func advance(projectile: Dictionary, delta: float) -> bool:

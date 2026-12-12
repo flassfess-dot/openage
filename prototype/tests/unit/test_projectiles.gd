@@ -18,6 +18,7 @@ func _initialize() -> void:
 	test_release_flight_and_impact(catalog)
 	test_ballistic_target_can_evade(catalog)
 	test_predictive_aim_and_accuracy(catalog)
+	test_windup_tracks_a_retreating_target(catalog)
 	test_minimum_range_and_generic_blast(catalog)
 	test_render_layer(catalog)
 
@@ -93,6 +94,10 @@ func test_release_flight_and_impact(catalog) -> void:
 	var resolved: Dictionary = world.get_resolved_projectiles()[-1]
 	assert_true(resolved["hit"], "stationary target is hit")
 	assert_true(float(resolved["visual_height"]) <= 0.0001, "trajectory lands at target height")
+	for tick in range(12):
+		world.advance(0.05, 1, 2)
+	assert_true(float(archer["cooldown"]) > 0.0, "archer is still reloading after the attack clip")
+	assert_equal(archer["anim_state"], "Idle", "the attack animation does not loop during the rest of the reload")
 
 
 func test_ballistic_target_can_evade(catalog) -> void:
@@ -111,10 +116,9 @@ func test_ballistic_target_can_evade(catalog) -> void:
 
 
 func test_predictive_aim_and_accuracy(catalog) -> void:
-	var attacker := {"id": 1, "pos": Vector2.ZERO}
 	var moving_target := {"id": 2, "pos": Vector2(4.0, 0.0), "actual_velocity": Vector2(1.0, 0.0), "footprint_radius": 0.3}
-	var predictive: Dictionary = ProjectileMotion.aim_position(attacker, moving_target, 4.0, true, 100, 3)
-	assert_equal(predictive["position"], Vector2(5.0, 0.0), "smart projectile predicts target motion")
+	var predictive: Dictionary = ProjectileMotion.aim_position(1, Vector2(1.0, 0.0), moving_target, 4.0, true, 100, 3)
+	assert_equal(predictive["position"], Vector2(5.0, 0.0), "smart projectile intercepts a retreating target from its launch offset")
 
 	var world = original_world(catalog)
 	var archer: Dictionary = world.add_unit(1, "archer", Vector2(6.0, 10.0), false)
@@ -128,6 +132,34 @@ func test_predictive_aim_and_accuracy(catalog) -> void:
 		if world.get_projectiles().is_empty():
 			break
 	assert_float(float(target["hp"]), initial_health, "accuracy miss deals no damage")
+
+
+func test_windup_tracks_a_retreating_target(catalog) -> void:
+	var world = original_world(catalog)
+	var archer: Dictionary = world.add_unit(1, "archer", Vector2(4.0, 10.0), false)
+	var target: Dictionary = world.add_unit(2, "clubman", Vector2(8.0, 10.0), false)
+	var reach := float(archer["attack_range"]) + float(archer["footprint_radius"]) + float(target["footprint_radius"])
+	target["pos"] = archer["pos"] + Vector2(reach - 0.02, 0.0)
+	world.rebuild_spatial_index(false)
+	archer["components"]["combat"]["ballistics"] = true
+	archer["components"]["combat"]["accuracy"] = 100
+	var health := float(target["hp"])
+	world.assign_command_attack([archer], int(target["id"]))
+	for tick in range(10):
+		world.advance(0.05, 1, 2)
+		if archer["anim_state"] == "AttackWindup": break
+	assert_equal(archer["anim_state"], "AttackWindup", "archer starts the shot within range")
+	world.assign_command_move([target], Vector2(18.0, 10.0))
+	for tick in range(25):
+		world.advance(0.05, 1, 2)
+		if not world.get_projectiles().is_empty(): break
+	assert_true(not CombatRules.is_in_range(archer, target), "target moves beyond firing range before release")
+	assert_equal(world.get_projectiles().size(), 1, "a small range change does not restart a committed shot")
+	for tick in range(40):
+		world.advance(0.05, 1, 2)
+		if float(target["hp"]) < health: break
+	assert_true(float(target["hp"]) < health, "the released projectile intercepts a target running in a straight line")
+	assert_equal(target["task"], "move", "the target was still running when the projectile arrived")
 
 
 func test_minimum_range_and_generic_blast(catalog) -> void:
