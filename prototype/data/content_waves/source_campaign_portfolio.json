@@ -3,7 +3,7 @@
   "auditor_version": "campaign-portfolio-gap-matrix-2",
   "manifest_sha256": "0b1f0d47184be660b1fd8336e99a3f2ac790e45e0f848b4762b1ae84ce265956",
   "source_catalog_cache_key": "503d563c4df9d249e72e596c0cad57fab905435ca0a349b57669361271080ca3",
-  "runtime_catalog_cache_key": "ceb3fcbf2658bfa7dee85a567dd51392cccac64d0a13862deaae5457682bb685",
+  "runtime_catalog_cache_key": "7101f9f2e36e55296f698b0d77dc48cacc364ade1433bf842229e15ac16ab00f",
   "published_campaign_filenames": [
     "first punic war.cpx",
     "расцвет рима.cpx"
@@ -11,31 +11,31 @@
   "summary": {
     "campaign_count": 14,
     "mission_count": 95,
-    "launcher_ready_mission_count": 18,
-    "blocked_mission_count": 77,
+    "launcher_ready_mission_count": 23,
+    "blocked_mission_count": 72,
     "parity_ready_mission_count": 0,
     "common_gap_campaign_counts": {
       "ai_normalization_gap": 3,
       "ai_semantics_gap": 14,
       "asset_gap": 12,
-      "condition_gap": 12,
+      "condition_gap": 11,
       "import_failure_gap": 2,
-      "object_gap": 11,
+      "object_gap": 5,
       "source_asset_fallback_gap": 3,
-      "source_settings_gap": 6
+      "source_settings_gap": 5
     },
-    "recommended_next_campaign_id": "source_campaign_05"
+    "recommended_next_campaign_id": "source_campaign_12"
   },
   "ranked_unpublished_campaign_ids": [
-    "source_campaign_05",
     "source_campaign_12",
-    "source_campaign_08",
+    "source_campaign_05",
     "source_campaign_06",
-    "source_campaign_00",
+    "source_campaign_08",
     "source_campaign_01",
+    "source_campaign_00",
+    "source_campaign_02",
     "source_campaign_03",
     "source_campaign_13",
-    "source_campaign_02",
     "source_campaign_09",
     "source_campaign_07",
     "source_campaign_10"
@@ -52,27 +52,18 @@
       "launcher_ready_mission_count": 3,
       "blocked_mission_count": 5,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 40,
+      "blocking_gap_total": 27,
       "parity_gap_total": 20,
       "gap_mission_counts": {
         "ai_semantics_gap": 8,
         "asset_gap": 3,
-        "condition_gap": 4,
-        "object_gap": 4
+        "condition_gap": 4
       },
-      "object_gap_reasons": {
-        "archetype_missing": 12
-      },
-      "unsupported_source_object_counts": {
-        "60": 2,
-        "89": 6,
-        "90": 2,
-        "108": 2
-      },
+      "object_gap_reasons": {},
+      "unsupported_source_object_counts": {},
       "unsupported_condition_command_counts": {
         "0": 5,
         "1": 1,
-        "4": 1,
         "100": 2
       },
       "ai_capability_gap_profile_counts": {
@@ -103,7 +94,7 @@
       ],
       "selection_score": [
         5,
-        40,
+        27,
         20,
         8
       ],
@@ -414,12 +405,12 @@
             120
           ],
           "source_object_count": 2495,
-          "runtime_entity_count": 1906,
+          "runtime_entity_count": 1907,
           "presentation_object_count": 588,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 1,
+            "object_gap_count": 0,
             "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -430,24 +421,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 16,
+          "blocking_gap_total": 15,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 108,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -735,12 +717,12 @@
             144
           ],
           "source_object_count": 4239,
-          "runtime_entity_count": 3630,
+          "runtime_entity_count": 3631,
           "presentation_object_count": 608,
           "source_ai_profile_count": 2,
           "normalized_condition_count": 5,
           "blocking_gaps": {
-            "object_gap_count": 1,
+            "object_gap_count": 0,
             "condition_gap_count": 2,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -751,24 +733,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 5,
+          "blocking_gap_total": 4,
           "parity_gap_total": 2,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -1083,12 +1056,12 @@
             144
           ],
           "source_object_count": 4878,
-          "runtime_entity_count": 4227,
+          "runtime_entity_count": 4231,
           "presentation_object_count": 647,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 2,
           "blocking_gaps": {
-            "object_gap_count": 4,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -1099,28 +1072,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 7,
+          "blocking_gap_total": 3,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 4
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 60,
-              "count": 2
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -1268,13 +1227,13 @@
             144
           ],
           "source_object_count": 4402,
-          "runtime_entity_count": 3948,
+          "runtime_entity_count": 3954,
           "presentation_object_count": 448,
           "source_ai_profile_count": 6,
-          "normalized_condition_count": 5,
+          "normalized_condition_count": 6,
           "blocking_gaps": {
-            "object_gap_count": 6,
-            "condition_gap_count": 5,
+            "object_gap_count": 0,
+            "condition_gap_count": 4,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 0
@@ -1284,33 +1243,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 11,
+          "blocking_gap_total": 4,
           "parity_gap_total": 6,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 6
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 3
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 2
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 108,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -1405,30 +1345,6 @@
                 "source_object": -1,
                 "state": 0,
                 "target_object": 5341,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 1,
-              "condition_index": 4,
-              "command": 4,
-              "command_name": "bring_to_area",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  54.0,
-                  102.0,
-                  58.0,
-                  106.0
-                ],
-                "command": 4,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": -1,
-                "source_object": 4965,
-                "state": 0,
-                "target_object": -1,
                 "victory_group": 1
               }
             }
@@ -2733,24 +2649,18 @@
       "extension": ".cpx",
       "sha256": "8c34345a9966405bfbfc1d109f80beb8f2446fa1a3da055f2bad648e49f222da",
       "mission_count": 8,
-      "launcher_ready_mission_count": 2,
-      "blocked_mission_count": 6,
+      "launcher_ready_mission_count": 3,
+      "blocked_mission_count": 5,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 23,
+      "blocking_gap_total": 10,
       "parity_gap_total": 25,
       "gap_mission_counts": {
         "ai_semantics_gap": 8,
         "asset_gap": 2,
-        "condition_gap": 4,
-        "object_gap": 2
+        "condition_gap": 4
       },
-      "object_gap_reasons": {
-        "archetype_missing": 13
-      },
-      "unsupported_source_object_counts": {
-        "60": 10,
-        "89": 3
-      },
+      "object_gap_reasons": {},
+      "unsupported_source_object_counts": {},
       "unsupported_condition_command_counts": {
         "1": 2,
         "6": 2,
@@ -2773,8 +2683,8 @@
         "graphic_612"
       ],
       "selection_score": [
-        6,
-        23,
+        5,
+        10,
         25,
         8
       ],
@@ -4643,12 +4553,12 @@
             144
           ],
           "source_object_count": 3287,
-          "runtime_entity_count": 2885,
+          "runtime_entity_count": 2887,
           "presentation_object_count": 400,
           "source_ai_profile_count": 2,
           "normalized_condition_count": 5,
           "blocking_gaps": {
-            "object_gap_count": 2,
+            "object_gap_count": 0,
             "condition_gap_count": 2,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -4659,24 +4569,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 5,
+          "blocking_gap_total": 3,
           "parity_gap_total": 2,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -4990,12 +4891,12 @@
             144
           ],
           "source_object_count": 4208,
-          "runtime_entity_count": 3534,
+          "runtime_entity_count": 3545,
           "presentation_object_count": 663,
           "source_ai_profile_count": 7,
           "normalized_condition_count": 10,
           "blocking_gaps": {
-            "object_gap_count": 11,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -5006,27 +4907,13 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 11,
+          "blocking_gap_total": 0,
           "parity_gap_total": 7,
           "gap_ids": [
-            "object_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 11
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 60,
-              "count": 10
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -5713,7 +5600,7 @@
           ],
           "missing_runtime_aliases": [],
           "missing_asset_names": [],
-          "launcher_ready": false,
+          "launcher_ready": true,
           "parity_ready": false
         }
       ]
@@ -5726,25 +5613,18 @@
       "extension": ".cpx",
       "sha256": "8f7dbe5fd622c7cf1abff5801c6322367561a7d9da3d769eef9a7f3df0e3b417",
       "mission_count": 8,
-      "launcher_ready_mission_count": 0,
-      "blocked_mission_count": 8,
+      "launcher_ready_mission_count": 1,
+      "blocked_mission_count": 7,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 63,
+      "blocking_gap_total": 33,
       "parity_gap_total": 18,
       "gap_mission_counts": {
         "ai_semantics_gap": 8,
         "asset_gap": 4,
-        "condition_gap": 5,
-        "object_gap": 5
+        "condition_gap": 5
       },
-      "object_gap_reasons": {
-        "archetype_missing": 30
-      },
-      "unsupported_source_object_counts": {
-        "60": 6,
-        "89": 19,
-        "90": 5
-      },
+      "object_gap_reasons": {},
+      "unsupported_source_object_counts": {},
       "unsupported_condition_command_counts": {
         "0": 6,
         "1": 4,
@@ -5776,8 +5656,8 @@
         "graphic_622"
       ],
       "selection_score": [
-        8,
-        63,
+        7,
+        33,
         18,
         8
       ],
@@ -6050,12 +5930,12 @@
             144
           ],
           "source_object_count": 3868,
-          "runtime_entity_count": 3375,
+          "runtime_entity_count": 3377,
           "presentation_object_count": 491,
           "source_ai_profile_count": 3,
           "normalized_condition_count": 4,
           "blocking_gaps": {
-            "object_gap_count": 2,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -6066,23 +5946,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 3,
+          "blocking_gap_total": 1,
           "parity_gap_total": 3,
           "gap_ids": [
-            "object_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -6787,12 +6658,12 @@
             144
           ],
           "source_object_count": 5013,
-          "runtime_entity_count": 4643,
+          "runtime_entity_count": 4665,
           "presentation_object_count": 348,
           "source_ai_profile_count": 5,
           "normalized_condition_count": 4,
           "blocking_gaps": {
-            "object_gap_count": 22,
+            "object_gap_count": 0,
             "condition_gap_count": 8,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -6803,34 +6674,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 31,
+          "blocking_gap_total": 9,
           "parity_gap_total": 5,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 22
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 60,
-              "count": 6
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 13
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 3
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -7892,12 +7744,12 @@
             144
           ],
           "source_object_count": 4406,
-          "runtime_entity_count": 4078,
+          "runtime_entity_count": 4082,
           "presentation_object_count": 324,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 3,
           "blocking_gaps": {
-            "object_gap_count": 4,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -7908,27 +7760,13 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 4,
+          "blocking_gap_total": 0,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 4
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 3
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -7981,7 +7819,7 @@
           ],
           "missing_runtime_aliases": [],
           "missing_asset_names": [],
-          "launcher_ready": false,
+          "launcher_ready": true,
           "parity_ready": false
         },
         {
@@ -7997,12 +7835,12 @@
             144
           ],
           "source_object_count": 3648,
-          "runtime_entity_count": 3253,
+          "runtime_entity_count": 3254,
           "presentation_object_count": 394,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 5,
           "blocking_gaps": {
-            "object_gap_count": 1,
+            "object_gap_count": 0,
             "condition_gap_count": 2,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -8013,24 +7851,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 12,
+          "blocking_gap_total": 11,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -8233,12 +8062,12 @@
             144
           ],
           "source_object_count": 4234,
-          "runtime_entity_count": 3532,
+          "runtime_entity_count": 3533,
           "presentation_object_count": 701,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 2,
           "blocking_gaps": {
-            "object_gap_count": 1,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -8249,23 +8078,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 5,
+          "blocking_gap_total": 4,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -8414,28 +8234,20 @@
       "launcher_ready_mission_count": 1,
       "blocked_mission_count": 7,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 53,
+      "blocking_gap_total": 47,
       "parity_gap_total": 21,
       "gap_mission_counts": {
         "ai_semantics_gap": 8,
         "asset_gap": 4,
         "condition_gap": 7,
-        "object_gap": 3,
         "source_settings_gap": 1
       },
-      "object_gap_reasons": {
-        "archetype_missing": 5
-      },
-      "unsupported_source_object_counts": {
-        "89": 3,
-        "108": 1,
-        "228": 1
-      },
+      "object_gap_reasons": {},
+      "unsupported_source_object_counts": {},
       "unsupported_condition_command_counts": {
         "0": 1,
         "1": 7,
         "3": 1,
-        "4": 1,
         "6": 2,
         "7": 1,
         "9": 13,
@@ -8467,7 +8279,7 @@
       ],
       "selection_score": [
         7,
-        53,
+        47,
         21,
         8
       ],
@@ -10155,12 +9967,12 @@
             144
           ],
           "source_object_count": 4804,
-          "runtime_entity_count": 4431,
+          "runtime_entity_count": 4433,
           "presentation_object_count": 371,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 0,
           "blocking_gaps": {
-            "object_gap_count": 2,
+            "object_gap_count": 0,
             "condition_gap_count": 6,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -10171,25 +9983,16 @@
             "source_settings_gap_count": 1,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 10,
+          "blocking_gap_total": 8,
           "parity_gap_total": 2,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap",
             "source_settings_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -10779,13 +10582,13 @@
             144
           ],
           "source_object_count": 6196,
-          "runtime_entity_count": 5773,
+          "runtime_entity_count": 5775,
           "presentation_object_count": 421,
           "source_ai_profile_count": 1,
-          "normalized_condition_count": 1,
+          "normalized_condition_count": 2,
           "blocking_gaps": {
-            "object_gap_count": 2,
-            "condition_gap_count": 2,
+            "object_gap_count": 0,
+            "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 7
@@ -10795,54 +10598,16 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 11,
+          "blocking_gap_total": 8,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 108,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 228,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
-            {
-              "team": 1,
-              "condition_index": 0,
-              "command": 4,
-              "command_name": "bring_to_area",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  139.0,
-                  118.0,
-                  143.0,
-                  121.0
-                ],
-                "command": 4,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": -1,
-                "source_object": 7325,
-                "state": 0,
-                "target_object": -1,
-                "victory_group": 1
-              }
-            },
             {
               "team": 2,
               "condition_index": 1,
@@ -11049,12 +10814,12 @@
             144
           ],
           "source_object_count": 5062,
-          "runtime_entity_count": 4648,
+          "runtime_entity_count": 4649,
           "presentation_object_count": 413,
           "source_ai_profile_count": 3,
           "normalized_condition_count": 3,
           "blocking_gaps": {
-            "object_gap_count": 1,
+            "object_gap_count": 0,
             "condition_gap_count": 7,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -11065,24 +10830,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 12,
+          "blocking_gap_total": 11,
           "parity_gap_total": 3,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -12611,27 +12367,23 @@
       "extension": ".cpx",
       "sha256": "05334b939a4c20d120701378a532f48906e31e09bd47e3508d0d0a181a453494",
       "mission_count": 4,
-      "launcher_ready_mission_count": 0,
-      "blocked_mission_count": 4,
+      "launcher_ready_mission_count": 1,
+      "blocked_mission_count": 3,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 80,
+      "blocking_gap_total": 75,
       "parity_gap_total": 8,
       "gap_mission_counts": {
         "ai_normalization_gap": 1,
         "ai_semantics_gap": 4,
         "asset_gap": 1,
         "condition_gap": 1,
-        "object_gap": 3
+        "object_gap": 1
       },
       "object_gap_reasons": {
-        "archetype_missing": 74
+        "archetype_missing": 69
       },
       "unsupported_source_object_counts": {
-        "10": 1,
-        "89": 1,
-        "115": 69,
-        "375": 1,
-        "384": 2
+        "115": 69
       },
       "unsupported_condition_command_counts": {
         "4": 1
@@ -12653,8 +12405,8 @@
         "graphic_570"
       ],
       "selection_score": [
-        4,
-        80,
+        3,
+        75,
         8,
         4
       ],
@@ -12672,12 +12424,12 @@
             200
           ],
           "source_object_count": 13063,
-          "runtime_entity_count": 9151,
+          "runtime_entity_count": 9154,
           "presentation_object_count": 3909,
           "source_ai_profile_count": 3,
           "normalized_condition_count": 2,
           "blocking_gaps": {
-            "object_gap_count": 3,
+            "object_gap_count": 0,
             "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -12688,34 +12440,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 8,
+          "blocking_gap_total": 5,
           "parity_gap_total": 3,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 3
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 10,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 375,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -13352,12 +13085,12 @@
             144
           ],
           "source_object_count": 4991,
-          "runtime_entity_count": 3163,
+          "runtime_entity_count": 3165,
           "presentation_object_count": 1826,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 0,
           "blocking_gaps": {
-            "object_gap_count": 2,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -13368,22 +13101,13 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 2,
+          "blocking_gap_total": 0,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 384,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -13470,7 +13194,7 @@
           ],
           "missing_runtime_aliases": [],
           "missing_asset_names": [],
-          "launcher_ready": false,
+          "launcher_ready": true,
           "parity_ready": false
         }
       ]
@@ -13486,22 +13210,19 @@
       "launcher_ready_mission_count": 0,
       "blocked_mission_count": 8,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 100,
+      "blocking_gap_total": 84,
       "parity_gap_total": 22,
       "gap_mission_counts": {
         "ai_semantics_gap": 8,
         "asset_gap": 7,
         "condition_gap": 3,
-        "object_gap": 3,
+        "object_gap": 1,
         "source_settings_gap": 1
       },
       "object_gap_reasons": {
-        "archetype_missing": 55
+        "archetype_missing": 39
       },
       "unsupported_source_object_counts": {
-        "62": 1,
-        "89": 13,
-        "90": 2,
         "115": 1,
         "130": 38
       },
@@ -13542,7 +13263,7 @@
       ],
       "selection_score": [
         8,
-        100,
+        84,
         22,
         8
       ],
@@ -14281,12 +14002,12 @@
             96
           ],
           "source_object_count": 841,
-          "runtime_entity_count": 649,
+          "runtime_entity_count": 651,
           "presentation_object_count": 190,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 2,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -14297,28 +14018,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 9,
+          "blocking_gap_total": 7,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 62,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -14470,12 +14177,12 @@
             144
           ],
           "source_object_count": 5843,
-          "runtime_entity_count": 3125,
+          "runtime_entity_count": 3132,
           "presentation_object_count": 2711,
           "source_ai_profile_count": 7,
           "normalized_condition_count": 0,
           "blocking_gaps": {
-            "object_gap_count": 7,
+            "object_gap_count": 0,
             "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -14486,29 +14193,15 @@
             "source_settings_gap_count": 1,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 8,
+          "blocking_gap_total": 1,
           "parity_gap_total": 8,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "ai_semantics_gap",
             "source_settings_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 7
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 5
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -14981,12 +14674,12 @@
             120
           ],
           "source_object_count": 2824,
-          "runtime_entity_count": 1928,
+          "runtime_entity_count": 1935,
           "presentation_object_count": 850,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 5,
           "blocking_gaps": {
-            "object_gap_count": 46,
+            "object_gap_count": 39,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -14997,7 +14690,7 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 53,
+          "blocking_gap_total": 46,
           "parity_gap_total": 1,
           "gap_ids": [
             "object_gap",
@@ -15005,14 +14698,9 @@
             "ai_semantics_gap"
           ],
           "object_gap_reasons": {
-            "archetype_missing": 46
+            "archetype_missing": 39
           },
           "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 7
-            },
             {
               "reason": "archetype_missing",
               "source_unit_id": 115,
@@ -15945,26 +15633,17 @@
       "launcher_ready_mission_count": 0,
       "blocked_mission_count": 4,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 50,
-      "parity_gap_total": 41,
+      "blocking_gap_total": 29,
+      "parity_gap_total": 40,
       "gap_mission_counts": {
         "ai_semantics_gap": 4,
         "asset_gap": 4,
-        "condition_gap": 4,
-        "object_gap": 4,
-        "source_asset_fallback_gap": 1,
-        "source_settings_gap": 1
+        "condition_gap": 1,
+        "source_asset_fallback_gap": 1
       },
-      "object_gap_reasons": {
-        "archetype_missing": 7
-      },
-      "unsupported_source_object_counts": {
-        "89": 2,
-        "376": 4,
-        "381": 1
-      },
+      "object_gap_reasons": {},
+      "unsupported_source_object_counts": {},
       "unsupported_condition_command_counts": {
-        "2": 14,
         "6": 5
       },
       "ai_capability_gap_profile_counts": {
@@ -16000,8 +15679,8 @@
       ],
       "selection_score": [
         4,
-        50,
-        41,
+        29,
+        40,
         4
       ],
       "missions": [
@@ -16018,13 +15697,13 @@
             200
           ],
           "source_object_count": 8192,
-          "runtime_entity_count": 5136,
+          "runtime_entity_count": 5137,
           "presentation_object_count": 3053,
           "source_ai_profile_count": 3,
-          "normalized_condition_count": 8,
+          "normalized_condition_count": 11,
           "blocking_gaps": {
-            "object_gap_count": 1,
-            "condition_gap_count": 3,
+            "object_gap_count": 0,
+            "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 5
@@ -16034,99 +15713,16 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 27
           },
-          "blocking_gap_total": 9,
+          "blocking_gap_total": 5,
           "parity_gap_total": 30,
           "gap_ids": [
-            "object_gap",
-            "condition_gap",
             "asset_gap",
             "ai_semantics_gap",
             "source_asset_fallback_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 376,
-              "count": 1
-            }
-          ],
-          "unsupported_conditions": [
-            {
-              "team": 2,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 3028,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 3,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 3028,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 4,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 3028,
-                "victory_group": 1
-              }
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
+          "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
             "effect_count": 0,
@@ -16328,41 +15924,31 @@
             144
           ],
           "source_object_count": 4781,
-          "runtime_entity_count": 4034,
+          "runtime_entity_count": 4035,
           "presentation_object_count": 733,
           "source_ai_profile_count": 4,
-          "normalized_condition_count": 0,
+          "normalized_condition_count": 4,
           "blocking_gaps": {
-            "object_gap_count": 1,
-            "condition_gap_count": 9,
+            "object_gap_count": 0,
+            "condition_gap_count": 5,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 7
           },
           "parity_gaps": {
             "ai_semantics_gap_count": 4,
-            "source_settings_gap_count": 1,
+            "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 17,
-          "parity_gap_total": 5,
+          "blocking_gap_total": 12,
+          "parity_gap_total": 4,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
-            "ai_semantics_gap",
-            "source_settings_gap"
+            "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 376,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -16390,30 +15976,6 @@
             },
             {
               "team": 2,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 5695,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 2,
               "condition_index": 1,
               "command": 6,
               "command_name": "attribute",
@@ -16434,30 +15996,6 @@
                 "state": 0,
                 "target_object": -1,
                 "victory_group": 9
-              }
-            },
-            {
-              "team": 3,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 5695,
-                "victory_group": 1
               }
             },
             {
@@ -16486,30 +16024,6 @@
             },
             {
               "team": 4,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 5695,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 4,
               "condition_index": 1,
               "command": 6,
               "command_name": "attribute",
@@ -16530,30 +16044,6 @@
                 "state": 0,
                 "target_object": -1,
                 "victory_group": 9
-              }
-            },
-            {
-              "team": 5,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 5695,
-                "victory_group": 1
               }
             },
             {
@@ -16908,13 +16398,13 @@
             144
           ],
           "source_object_count": 5028,
-          "runtime_entity_count": 3495,
+          "runtime_entity_count": 3497,
           "presentation_object_count": 1496,
           "source_ai_profile_count": 4,
-          "normalized_condition_count": 0,
+          "normalized_condition_count": 5,
           "blocking_gaps": {
-            "object_gap_count": 2,
-            "condition_gap_count": 5,
+            "object_gap_count": 0,
+            "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 5
@@ -16924,151 +16414,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 12,
+          "blocking_gap_total": 5,
           "parity_gap_total": 4,
           "gap_ids": [
-            "object_gap",
-            "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 2
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 376,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 381,
-              "count": 1
-            }
-          ],
-          "unsupported_conditions": [
-            {
-              "team": 1,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 4,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 9598,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 2,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 9171,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 3,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 9171,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 4,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 9171,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 5,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 9171,
-                "victory_group": 1
-              }
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
+          "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
             "effect_count": 0,
@@ -17383,13 +16737,13 @@
             144
           ],
           "source_object_count": 7380,
-          "runtime_entity_count": 5290,
+          "runtime_entity_count": 5293,
           "presentation_object_count": 2081,
           "source_ai_profile_count": 2,
-          "normalized_condition_count": 1,
+          "normalized_condition_count": 3,
           "blocking_gaps": {
-            "object_gap_count": 3,
-            "condition_gap_count": 2,
+            "object_gap_count": 0,
+            "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 7
@@ -17399,79 +16753,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 12,
+          "blocking_gap_total": 7,
           "parity_gap_total": 2,
           "gap_ids": [
-            "object_gap",
-            "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 3
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 2
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 376,
-              "count": 1
-            }
-          ],
-          "unsupported_conditions": [
-            {
-              "team": 2,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 10924,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 3,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 10924,
-                "victory_group": 1
-              }
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
+          "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
             "effect_count": 0,
@@ -17628,31 +16918,24 @@
       "launcher_ready_mission_count": 0,
       "blocked_mission_count": 8,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 92,
+      "blocking_gap_total": 38,
       "parity_gap_total": 13,
       "gap_mission_counts": {
         "ai_normalization_gap": 1,
         "ai_semantics_gap": 8,
         "asset_gap": 8,
-        "condition_gap": 3,
-        "object_gap": 5,
+        "condition_gap": 2,
+        "object_gap": 1,
         "source_settings_gap": 1
       },
       "object_gap_reasons": {
-        "archetype_missing": 54
+        "archetype_missing": 2
       },
       "unsupported_source_object_counts": {
-        "58": 2,
-        "63": 1,
-        "89": 38,
-        "90": 8,
-        "110": 2,
-        "228": 3
+        "110": 2
       },
       "unsupported_condition_command_counts": {
-        "0": 6,
-        "2": 1,
-        "3": 1
+        "0": 6
       },
       "ai_capability_gap_profile_counts": {
         "combat_control": 11,
@@ -17680,7 +16963,7 @@
       ],
       "selection_score": [
         8,
-        92,
+        38,
         13,
         8
       ],
@@ -17698,13 +16981,13 @@
             120
           ],
           "source_object_count": 2164,
-          "runtime_entity_count": 1845,
+          "runtime_entity_count": 1872,
           "presentation_object_count": 292,
           "source_ai_profile_count": 1,
-          "normalized_condition_count": 2,
+          "normalized_condition_count": 4,
           "blocking_gaps": {
-            "object_gap_count": 27,
-            "condition_gap_count": 2,
+            "object_gap_count": 0,
+            "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 2
@@ -17714,89 +16997,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 31,
+          "blocking_gap_total": 2,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
-            "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 27
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 58,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 63,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 22
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 228,
-              "count": 3
-            }
-          ],
-          "unsupported_conditions": [
-            {
-              "team": 1,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 2,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 2722,
-                "victory_group": 1
-              }
-            },
-            {
-              "team": 2,
-              "condition_index": 1,
-              "command": 3,
-              "command_name": "destroy_multiple",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 3,
-                "count": 0,
-                "number": 1,
-                "object_type": 58,
-                "player_id": 1,
-                "source_object": -1,
-                "state": 0,
-                "target_object": -1,
-                "victory_group": 1
-              }
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
+          "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
             "effect_count": 0,
@@ -17898,12 +17107,12 @@
             96
           ],
           "source_object_count": 824,
-          "runtime_entity_count": 556,
+          "runtime_entity_count": 560,
           "presentation_object_count": 264,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 0,
           "blocking_gaps": {
-            "object_gap_count": 4,
+            "object_gap_count": 0,
             "condition_gap_count": 5,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -17914,34 +17123,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 15,
+          "blocking_gap_total": 11,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 4
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 58,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 2
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -18226,12 +17416,12 @@
             120
           ],
           "source_object_count": 2132,
-          "runtime_entity_count": 1407,
+          "runtime_entity_count": 1410,
           "presentation_object_count": 722,
           "source_ai_profile_count": 3,
           "normalized_condition_count": 0,
           "blocking_gaps": {
-            "object_gap_count": 3,
+            "object_gap_count": 0,
             "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -18242,25 +17432,16 @@
             "source_settings_gap_count": 1,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 5,
+          "blocking_gap_total": 2,
           "parity_gap_total": 3,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap",
             "source_settings_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 3
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 3
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -18906,12 +18087,12 @@
             96
           ],
           "source_object_count": 1428,
-          "runtime_entity_count": 1070,
+          "runtime_entity_count": 1081,
           "presentation_object_count": 347,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 11,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -18922,23 +18103,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 17,
+          "blocking_gap_total": 6,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 11
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 11
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -19102,12 +18274,12 @@
             120
           ],
           "source_object_count": 2015,
-          "runtime_entity_count": 1530,
+          "runtime_entity_count": 1537,
           "presentation_object_count": 476,
           "source_ai_profile_count": 2,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 9,
+            "object_gap_count": 2,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -19118,7 +18290,7 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 10,
+          "blocking_gap_total": 3,
           "parity_gap_total": 2,
           "gap_ids": [
             "object_gap",
@@ -19126,19 +18298,9 @@
             "ai_semantics_gap"
           ],
           "object_gap_reasons": {
-            "archetype_missing": 9
+            "archetype_missing": 2
           },
           "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 4
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 3
-            },
             {
               "reason": "archetype_missing",
               "source_unit_id": 110,
@@ -19646,7 +18808,7 @@
       "launcher_ready_mission_count": 0,
       "blocked_mission_count": 12,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 68,
+      "blocking_gap_total": 63,
       "parity_gap_total": 3,
       "gap_mission_counts": {
         "ai_normalization_gap": 4,
@@ -19654,14 +18816,13 @@
         "asset_gap": 9,
         "condition_gap": 6,
         "import_failure_gap": 3,
-        "object_gap": 3,
+        "object_gap": 2,
         "source_settings_gap": 1
       },
       "object_gap_reasons": {
-        "archetype_missing": 7
+        "archetype_missing": 2
       },
       "unsupported_source_object_counts": {
-        "10": 5,
         "116": 2
       },
       "unsupported_condition_command_counts": {
@@ -19692,7 +18853,7 @@
       ],
       "selection_score": [
         12,
-        68,
+        63,
         3,
         12
       ],
@@ -19820,12 +18981,12 @@
             48
           ],
           "source_object_count": 393,
-          "runtime_entity_count": 257,
+          "runtime_entity_count": 262,
           "presentation_object_count": 131,
           "source_ai_profile_count": 1,
           "normalized_condition_count": 0,
           "blocking_gaps": {
-            "object_gap_count": 5,
+            "object_gap_count": 0,
             "condition_gap_count": 3,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 1,
@@ -19836,24 +18997,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 14,
+          "blocking_gap_total": 9,
           "parity_gap_total": 0,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "ai_normalization_gap",
             "asset_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 5
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 10,
-              "count": 5
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -22321,29 +21473,19 @@
       "extension": ".cpx",
       "sha256": "56ed43cb37287a6fb11049f5a00e5dad17b5a5bc2c034da99efb41df23403213",
       "mission_count": 5,
-      "launcher_ready_mission_count": 1,
-      "blocked_mission_count": 4,
+      "launcher_ready_mission_count": 3,
+      "blocked_mission_count": 2,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 40,
+      "blocking_gap_total": 23,
       "parity_gap_total": 96,
       "gap_mission_counts": {
         "ai_semantics_gap": 5,
         "asset_gap": 2,
-        "condition_gap": 1,
-        "object_gap": 4,
         "source_asset_fallback_gap": 1
       },
-      "object_gap_reasons": {
-        "archetype_missing": 16
-      },
-      "unsupported_source_object_counts": {
-        "89": 14,
-        "90": 1,
-        "377": 1
-      },
-      "unsupported_condition_command_counts": {
-        "2": 1
-      },
+      "object_gap_reasons": {},
+      "unsupported_source_object_counts": {},
+      "unsupported_condition_command_counts": {},
       "ai_capability_gap_profile_counts": {
         "build_order": 1,
         "combat_control": 15,
@@ -22376,8 +21518,8 @@
         "graphic_624"
       ],
       "selection_score": [
-        4,
-        40,
+        2,
+        23,
         96,
         5
       ],
@@ -22395,13 +21537,13 @@
             144
           ],
           "source_object_count": 3991,
-          "runtime_entity_count": 2287,
+          "runtime_entity_count": 2288,
           "presentation_object_count": 1690,
           "source_ai_profile_count": 3,
-          "normalized_condition_count": 2,
+          "normalized_condition_count": 3,
           "blocking_gaps": {
-            "object_gap_count": 1,
-            "condition_gap_count": 1,
+            "object_gap_count": 0,
+            "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 9
@@ -22411,51 +21553,16 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 79
           },
-          "blocking_gap_total": 11,
+          "blocking_gap_total": 9,
           "parity_gap_total": 82,
           "gap_ids": [
-            "object_gap",
-            "condition_gap",
             "asset_gap",
             "ai_semantics_gap",
             "source_asset_fallback_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 377,
-              "count": 1
-            }
-          ],
-          "unsupported_conditions": [
-            {
-              "team": 1,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 3,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 741,
-                "victory_group": 1
-              }
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
+          "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
             "effect_count": 0,
@@ -22944,12 +22051,12 @@
             144
           ],
           "source_object_count": 4022,
-          "runtime_entity_count": 2455,
+          "runtime_entity_count": 2466,
           "presentation_object_count": 1556,
           "source_ai_profile_count": 4,
           "normalized_condition_count": 6,
           "blocking_gaps": {
-            "object_gap_count": 11,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -22960,23 +22067,14 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 25,
+          "blocking_gap_total": 14,
           "parity_gap_total": 4,
           "gap_ids": [
-            "object_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 11
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 11
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -23266,12 +22364,12 @@
             200
           ],
           "source_object_count": 6442,
-          "runtime_entity_count": 4751,
+          "runtime_entity_count": 4752,
           "presentation_object_count": 1690,
           "source_ai_profile_count": 3,
           "normalized_condition_count": 4,
           "blocking_gaps": {
-            "object_gap_count": 1,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -23282,22 +22380,13 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 1,
+          "blocking_gap_total": 0,
           "parity_gap_total": 3,
           "gap_ids": [
-            "object_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 1
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 90,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -23478,7 +22567,7 @@
           ],
           "missing_runtime_aliases": [],
           "missing_asset_names": [],
-          "launcher_ready": false,
+          "launcher_ready": true,
           "parity_ready": false
         },
         {
@@ -23494,12 +22583,12 @@
             200
           ],
           "source_object_count": 9965,
-          "runtime_entity_count": 7412,
+          "runtime_entity_count": 7415,
           "presentation_object_count": 2550,
           "source_ai_profile_count": 4,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 3,
+            "object_gap_count": 0,
             "condition_gap_count": 0,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -23510,22 +22599,13 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 3,
+          "blocking_gap_total": 0,
           "parity_gap_total": 4,
           "gap_ids": [
-            "object_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 3
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 3
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [],
           "source_trigger_summary": {
             "condition_count": 0,
@@ -23752,7 +22832,7 @@
           ],
           "missing_runtime_aliases": [],
           "missing_asset_names": [],
-          "launcher_ready": false,
+          "launcher_ready": true,
           "parity_ready": false
         }
       ]
@@ -23768,32 +22848,24 @@
       "launcher_ready_mission_count": 0,
       "blocked_mission_count": 8,
       "parity_ready_mission_count": 0,
-      "blocking_gap_total": 47,
+      "blocking_gap_total": 33,
       "parity_gap_total": 17,
       "gap_mission_counts": {
         "ai_semantics_gap": 8,
         "asset_gap": 7,
         "condition_gap": 8,
-        "object_gap": 4,
+        "object_gap": 1,
         "source_settings_gap": 1
       },
       "object_gap_reasons": {
-        "archetype_missing": 14
+        "archetype_missing": 1
       },
       "unsupported_source_object_counts": {
-        "62": 1,
-        "63": 1,
-        "89": 7,
-        "110": 1,
-        "227": 1,
-        "229": 1,
-        "233": 1,
-        "239": 1
+        "110": 1
       },
       "unsupported_condition_command_counts": {
         "0": 7,
         "1": 2,
-        "2": 1,
         "3": 1,
         "5": 1,
         "6": 3,
@@ -23822,7 +22894,7 @@
       ],
       "selection_score": [
         8,
-        47,
+        33,
         17,
         8
       ],
@@ -24466,13 +23538,13 @@
             96
           ],
           "source_object_count": 1263,
-          "runtime_entity_count": 977,
+          "runtime_entity_count": 983,
           "presentation_object_count": 280,
           "source_ai_profile_count": 2,
-          "normalized_condition_count": 1,
+          "normalized_condition_count": 2,
           "blocking_gaps": {
-            "object_gap_count": 6,
-            "condition_gap_count": 2,
+            "object_gap_count": 0,
+            "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
             "asset_gap_count": 8
@@ -24482,59 +23554,16 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 16,
+          "blocking_gap_total": 9,
           "parity_gap_total": 1,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 6
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 62,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 4
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 233,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
-            {
-              "team": 1,
-              "condition_index": 0,
-              "command": 2,
-              "command_name": "destroy",
-              "source": {
-                "ally_flag": 0,
-                "area": [
-                  0.0,
-                  0.0,
-                  0.0,
-                  0.0
-                ],
-                "command": 2,
-                "count": 0,
-                "number": 0,
-                "object_type": 0,
-                "player_id": 2,
-                "source_object": -1,
-                "state": 0,
-                "target_object": 2497,
-                "victory_group": 1
-              }
-            },
             {
               "team": 1,
               "condition_index": 1,
@@ -25093,12 +24122,12 @@
             144
           ],
           "source_object_count": 1247,
-          "runtime_entity_count": 878,
+          "runtime_entity_count": 881,
           "presentation_object_count": 366,
           "source_ai_profile_count": 3,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 3,
+            "object_gap_count": 0,
             "condition_gap_count": 4,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -25109,34 +24138,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 9,
+          "blocking_gap_total": 6,
           "parity_gap_total": 2,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 3
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 227,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 229,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 239,
-              "count": 1
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,
@@ -25424,12 +24434,12 @@
             144
           ],
           "source_object_count": 4949,
-          "runtime_entity_count": 4331,
+          "runtime_entity_count": 4335,
           "presentation_object_count": 614,
           "source_ai_profile_count": 4,
           "normalized_condition_count": 1,
           "blocking_gaps": {
-            "object_gap_count": 4,
+            "object_gap_count": 0,
             "condition_gap_count": 1,
             "trigger_semantics_gap_count": 0,
             "ai_normalization_gap_count": 0,
@@ -25440,29 +24450,15 @@
             "source_settings_gap_count": 0,
             "source_asset_fallback_gap_count": 0
           },
-          "blocking_gap_total": 6,
+          "blocking_gap_total": 2,
           "parity_gap_total": 4,
           "gap_ids": [
-            "object_gap",
             "condition_gap",
             "asset_gap",
             "ai_semantics_gap"
           ],
-          "object_gap_reasons": {
-            "archetype_missing": 4
-          },
-          "object_gaps": [
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 63,
-              "count": 1
-            },
-            {
-              "reason": "archetype_missing",
-              "source_unit_id": 89,
-              "count": 3
-            }
-          ],
+          "object_gap_reasons": {},
+          "object_gaps": [],
           "unsupported_conditions": [
             {
               "team": 1,

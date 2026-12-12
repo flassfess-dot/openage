@@ -23,11 +23,11 @@ func _initialize() -> void:
 	assert_equal(int(manifest.get("summary", {}).get("mission_count", -1)), 95, "manifest covers every installed campaign mission")
 	assert_equal(int(matrix.get("summary", {}).get("campaign_count", -1)), 14, "matrix audits every campaign")
 	assert_equal(int(matrix.get("summary", {}).get("mission_count", -1)), 95, "matrix audits every campaign mission")
-	assert_equal(int(matrix.get("summary", {}).get("launcher_ready_mission_count", -1)), 18, "portfolio baseline includes published verticals and the completed common roster")
-	assert_equal(int(matrix.get("summary", {}).get("blocked_mission_count", -1)), 77, "portfolio baseline keeps exact blocked count")
+	assert_equal(int(matrix.get("summary", {}).get("launcher_ready_mission_count", -1)), 23, "portfolio baseline includes published verticals and supported imports")
+	assert_equal(int(matrix.get("summary", {}).get("blocked_mission_count", -1)), 72, "portfolio baseline keeps exact blocked count")
 	assert_equal(int(matrix.get("summary", {}).get("parity_ready_mission_count", -1)), 0, "portfolio does not overclaim parity")
 	assert_equal(matrix.get("published_campaign_filenames", []), ["first punic war.cpx", "расцвет рима.cpx"], "published campaign manifests drive ranking exclusions")
-	assert_equal(String(matrix.get("summary", {}).get("recommended_next_campaign_id", "")), "source_campaign_05", "lowest-scope unpublished campaign is selected deterministically")
+	assert_equal(String(matrix.get("summary", {}).get("recommended_next_campaign_id", "")), "source_campaign_12", "the unpublished campaign with the fewest blocked missions ranks first")
 
 	var matrix_by_id: Dictionary = {}
 	for campaign_value in matrix.get("campaigns", []):
@@ -79,12 +79,14 @@ func _initialize() -> void:
 	assert_equal(int(first_punic_war.get("blocking_gap_total", -1)), 0, "First Punic War has no publication blockers")
 	assert_true(not matrix.get("ranked_unpublished_campaign_ids", []).has("source_campaign_04"), "published First Punic War is excluded from package ranking")
 
-	var next_campaign: Dictionary = matrix_by_id.get("source_campaign_05", {})
-	assert_equal(String(next_campaign.get("name", "")), "Reign of the Hittites", "next content package keeps source identity")
-	assert_equal(int(next_campaign.get("mission_count", -1)), 5, "next package is a complete five-mission campaign")
-	assert_equal(next_campaign.get("selection_score", []), [3.0, 4.0, 5.0, 5.0], "campaign selection score remains evidence-driven")
-	assert_equal(next_campaign.get("unsupported_condition_command_counts", {}).keys(), ["0"], "next package exposes its shared capture condition")
-	assert_equal(next_campaign.get("missing_asset_names", []), ["graphic_602"], "next package exposes its only missing graphic")
+	var next_campaign: Dictionary = matrix_by_id.get("source_campaign_12", {})
+	assert_equal(next_campaign.get("selection_score", []), [2.0, 23.0, 96.0, 5.0], "the recommended campaign has two blocked missions out of five")
+	var hittites: Dictionary = matrix_by_id.get("source_campaign_05", {})
+	assert_equal(String(hittites.get("name", "")), "Reign of the Hittites", "Hittite campaign keeps its source identity")
+	assert_equal(int(hittites.get("mission_count", -1)), 5, "Hittite campaign contains five missions")
+	assert_equal(hittites.get("selection_score", []), [3.0, 4.0, 5.0, 5.0], "Hittite campaign retains its audited score")
+	assert_equal(hittites.get("unsupported_condition_command_counts", {}).keys(), ["0"], "Hittite campaign exposes its shared capture condition")
+	assert_equal(hittites.get("missing_asset_names", []), ["graphic_602"], "Hittite campaign exposes its only missing graphic")
 
 	var import_failure_count := 0
 	for campaign_value in matrix.get("campaigns", []):
