@@ -41,7 +41,7 @@ Core-first очередь закреплена в `doc/DEVELOPMENT_ROADMAP_ROR_P
 
 На 2026-09-12: 0 структурных errors и 181 warning. Warning не скрываются: это пробелы конкретной исходной установки (63 SLP, 33 WAV, 85 name/icon records), снабжённые классификацией влияния. Error зарезервирован для нарушенной ссылки, цикла зависимости или неконсистентного runtime-каталога.
 
-Исходный DAT читает [локальный Python-парсер](../../tools/ror_import/ror_dat). Нативная часть игры собирается отдельно с Godot C++.
+Исходный DAT читает [локальный Python-парсер](../../tools/ror_import/ror_dat). Для импорта сценариев кампаний нужен комплект Rust `stable-x86_64-pc-windows-gnu` с Cargo. Нативная часть игры собирается отдельно с Godot C++.
 
 Отдельные проверочные контракты: `VISUAL_PARITY_CONTRACT.md` задаёт границу визуального соответствия, `SOURCE_UI_EXECUTABLE_MEASUREMENT.md` — обязательный порядок доказательства исходных HUD-контролов и их состояний, `GAME_SAVE_CONTRACT.md` — транзакционное восстановление текущего checkpoint без поддержки старых архивов, `SKIRMISH_SETTINGS_CONTRACT.md` — единый E5 lobby/generated-match/save contract, а `ELEVATION_AWARE_FOG_OPTIMIZATION_PLAN.md` разделяет ближайшее E1-исправление геометрии/depth/map-edge и E6 dirty-chunk/performance backend.
 

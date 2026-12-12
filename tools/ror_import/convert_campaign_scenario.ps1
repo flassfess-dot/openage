@@ -44,15 +44,16 @@ if (-not (Test-Path -LiteralPath $cargo)) {
     throw "Rust/Cargo is required once to import campaign scenarios. Install Rustup first."
 }
 
-$temporary = New-TemporaryFile
+$temporaryPath = [System.IO.Path]::GetTempFileName()
 try {
     $cargoArguments = @(
         "+stable-x86_64-pc-windows-gnu", "run",
+        "--config", (Join-Path $importerRoot "scenario_converter\windows-gnu.toml"),
         "--manifest-path", $manifest,
         "--release", "--",
         "--campaign", $resolvedCampaign,
         "--scenario-index", [string]$ScenarioIndex,
-        "--output", $temporary.FullName
+        "--output", $temporaryPath
     )
     & $cargo @cargoArguments
     if ($LASTEXITCODE -ne 0) {
@@ -66,7 +67,7 @@ try {
     }
     $pythonArguments = @($pythonPrefix) + @(
         $builder,
-        "--raw", $temporary.FullName,
+        "--raw", $temporaryPath,
         "--catalog", $ScenarioCatalog,
         "--archetypes", $archetypes,
         "--objects", $ObjectCatalog,
@@ -79,7 +80,7 @@ try {
     }
 }
 finally {
-    if (Test-Path -LiteralPath $temporary.FullName) {
-        Remove-Item -LiteralPath $temporary.FullName -Force
+    if (Test-Path -LiteralPath $temporaryPath) {
+        Remove-Item -LiteralPath $temporaryPath -Force
     }
 }

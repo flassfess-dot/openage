@@ -38,7 +38,8 @@ if ($PythonExecutable) {
 
 if (-not (Test-Path -LiteralPath $converter -PathType Leaf)) {
     $cargoManifest = Join-Path $PSScriptRoot "scenario_converter\Cargo.toml"
-    & cargo +stable-x86_64-pc-windows-gnu build --manifest-path $cargoManifest --release
+    $compilerConfig = Join-Path $PSScriptRoot "scenario_converter\windows-gnu.toml"
+    & cargo +stable-x86_64-pc-windows-gnu build --config $compilerConfig --manifest-path $cargoManifest --release
     if ($LASTEXITCODE -ne 0) {
         throw "Scenario converter build failed with exit code $LASTEXITCODE"
     }
