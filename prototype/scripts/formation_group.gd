@@ -67,11 +67,13 @@ func slot_for(entity_id: int) -> Dictionary:
 
 
 func set_reserved_home(slot: Dictionary, position: Vector2) -> void:
-	if slot["world"] == position: return
 	var axis: Vector2 = slot.get("forward", forward)
+	var right := Vector2(axis.y, -axis.x)
+	var local := Vector2(slot["local"])
+	if slot["world"] == position and position.is_equal_approx(anchor + right * local.x + axis * local.y): return
 	var offset := position - anchor
 	slot["world"] = position
-	slot["local"] = Vector2(offset.dot(Vector2(axis.y, -axis.x)), offset.dot(axis))
+	slot["local"] = Vector2(offset.dot(right), offset.dot(axis))
 
 
 func exchange_assignments(first_id: int, second_id: int) -> void:

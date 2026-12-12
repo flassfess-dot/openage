@@ -738,6 +738,9 @@ static func restore(data: Dictionary, world, controller, repaired_crossings: Dic
 		members.assign(record["member_ids"])
 		var group := Formation.new(int(record["group_id"]), members, record["anchor"], record["forward"], record["formation_type"], record["spacing"])
 		_restore_fields(group, record, record.keys())
+		# Older reservations could move the world home without updating its
+		# slot offset. Keep the saved destination and recover its local frame.
+		for slot in group.slots: group.set_reserved_home(slot, slot["world"])
 		group.policy.erase("cohesion")
 		group.policy.erase("engagement")
 		controller.formation_groups[group.group_id] = group

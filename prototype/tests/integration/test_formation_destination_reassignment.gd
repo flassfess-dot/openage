@@ -5,6 +5,7 @@ const Controller := preload("res://scripts/game_controller.gd")
 const Catalog := preload("res://scripts/resource_catalog.gd")
 const Commands := preload("res://scripts/commands.gd")
 const Geometry := preload("res://scripts/formation_geometry.gd")
+const Checkpoint := preload("res://scripts/game_checkpoint.gd")
 const Orders := preload("res://scripts/order_pipeline.gd")
 
 var failures: Array[String] = []
@@ -17,6 +18,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	catalog.load_generated_data()
+	test_legacy_slot_restore()
 	for native in [false, true]:
 		test_selected_groups_vacate_old_slots_together(native)
 		test_unselected_group_keeps_its_reservation(native)
@@ -101,6 +103,22 @@ func test_three_cavalry_rotate_without_phantom_slots(native: bool) -> void:
 		settle(controller)
 		for slot in expected:
 			check(ids.filter(func(id): return Vector2(world.find_unit(id)["pos"]).distance_to(slot) < 0.04).size() == 1, "rotation finishes as a dense three-rider line (native=%s forward=%s)" % [native, forward])
+	world.task_coordinator.shutdown()
+
+
+func test_legacy_slot_restore() -> void:
+	var fixture := make_fixture(false)
+	var world = fixture.world
+	var controller = fixture.controller
+	var saved := Checkpoint.capture(world, controller, {}, {"size": world.map_size})
+	var record: Dictionary = saved.controller.formation_groups[0]
+	var original: Dictionary = record.slots[0].duplicate()
+	record.slots[0].local += Vector2(3, -2)
+	record.policy["cohesion"] = 1
+	check(Checkpoint.restore(saved, world, controller), "legacy formation restores")
+	var group = controller.formation_groups[record.group_id]
+	check(group.slots[0].world == original.world and Vector2(group.slots[0].local).is_equal_approx(original.local), "legacy slot recovers its offset at the original destination")
+	check(not group.policy.has("cohesion"), "legacy policy restores its live fields")
 	world.task_coordinator.shutdown()
 
 

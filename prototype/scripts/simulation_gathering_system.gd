@@ -597,7 +597,7 @@ func deposit_carried_resources(worker: Dictionary) -> int:
 	return amount
 
 
-func prepare_resource_approach(worker: Dictionary, resource: Dictionary) -> bool:
+func prepare_resource_approach(worker: Dictionary, resource: Dictionary, intermediate: bool = false, maximum_travel: float = INF) -> bool:
 	var simulation_world = world
 	simulation_world.set_entity_field(worker, "gather_stage", "approaching")
 	simulation_world.set_entity_field(worker, "dropoff_id", -1)
@@ -613,7 +613,10 @@ func prepare_resource_approach(worker: Dictionary, resource: Dictionary) -> bool
 	var maximum_gatherers := maxi(0, int(runtime_metadata.get("max_gatherers", 0)))
 	if maximum_gatherers > 0 and reservations.size() >= maximum_gatherers:
 		return false
-	var slot: Variant = simulation_world.approach_system.assign_reachable_slot(worker, resource_approach_candidates(worker, resource, runtime_metadata), reservations, true)
+	if intermediate and (reservations.is_empty() or runtime_metadata.get("approach_mode", "perimeter") == "interior"):
+		return false
+	var candidates := resource_approach_candidates(worker, resource, runtime_metadata, intermediate)
+	var slot: Variant = simulation_world.approach_system.assign_reachable_slot(worker, candidates, reservations, true, maximum_travel)
 	if not slot is Vector2:
 		return false
 	reservations[int(worker["id"])] = slot
@@ -700,13 +703,21 @@ func prepare_group_gather_approach(worker: Dictionary, requested_resource: Dicti
 			return left_distance < right_distance
 		return int(left["id"]) < int(right["id"])
 	)
-	for candidate in neighbors:
-		if not prepare_resource_approach(worker, candidate):
-			continue
-		world.set_entity_field(worker, "resource_id", int(candidate["id"]))
-		world.worker_role_system.apply(worker, world.worker_role_system.profile_for_resource(worker, candidate), false)
-		world.begin_entity_order(worker, "gather", int(candidate["id"]), candidate["pos"], true)
-		return true
+	for intermediate in [false, true]:
+		# Try the usual approaches across the entire cluster first. Once all
+		# are taken, narrow faces can still fit a worker between samples.
+		var maximum_travel := INF
+		if intermediate:
+			if exclusive: break
+			maximum_travel = maxf(12.0, Vector2(worker["pos"]).distance_to(requested_position) * 1.5)
+			if int(requested_resource["amount"]) > 0 and prepare_resource_approach(worker, requested_resource, true, maximum_travel): return true
+		for candidate in neighbors:
+			if not prepare_resource_approach(worker, candidate, intermediate, maximum_travel):
+				continue
+			world.set_entity_field(worker, "resource_id", int(candidate["id"]))
+			world.worker_role_system.apply(worker, world.worker_role_system.profile_for_resource(worker, candidate), false)
+			world.begin_entity_order(worker, "gather", int(candidate["id"]), candidate["pos"], true)
+			return true
 	return false
 
 
@@ -749,7 +760,7 @@ func _continue_fishing(worker: Dictionary, previous_resource: Variant = null) ->
 	return false
 
 
-func resource_approach_candidates(worker: Dictionary, resource: Dictionary, runtime_metadata: Dictionary = {}) -> Array[Vector2]:
+func resource_approach_candidates(worker: Dictionary, resource: Dictionary, runtime_metadata: Dictionary = {}, intermediate: bool = false) -> Array[Vector2]:
 	var result: Array[Vector2] = []
 	var world_size: Vector2i = world.map_size
 	if String(runtime_metadata.get("approach_mode", "perimeter")) == "interior":
@@ -768,7 +779,7 @@ func resource_approach_candidates(worker: Dictionary, resource: Dictionary, runt
 	var reach := maxf(0.5, float(resource.get("footprint_radius", 0.2))) + worker_radius + 0.32
 	var distance := maxf(float(resource.get("footprint_radius", 0.2)) + worker_radius + 0.12, reach - 0.06)
 	for slot_index in range(16):
-		var angle := PI + TAU * float(slot_index) / 16.0
+		var angle := PI + TAU * (float(slot_index) + (0.5 if intermediate else 0.0)) / 16.0
 		result.append(Coordinates.clamp_world(Vector2(resource["pos"]) + Vector2(cos(angle), sin(angle)) * distance, world_size))
 	if String(worker.get("movement_domain", "land")) == "water":
 		var center := Vector2i(Vector2(resource["pos"]).floor())

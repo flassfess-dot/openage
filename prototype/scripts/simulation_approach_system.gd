@@ -15,7 +15,7 @@ func _init(simulation_world) -> void:
 	world_ref = weakref(simulation_world)
 
 
-func assign_reachable_slot(worker: Dictionary, candidates: Array[Vector2], reservations: Dictionary, respect_footprints: bool = false) -> Variant:
+func assign_reachable_slot(worker: Dictionary, candidates: Array[Vector2], reservations: Dictionary, respect_footprints: bool = false, maximum_travel: float = INF) -> Variant:
 	var probe: Variant = world.tick_pipeline.performance_probe
 	var portion_started := Time.get_ticks_usec() if probe != null else 0
 	var available:=available_slots(worker,candidates,reservations,respect_footprints)
@@ -26,7 +26,7 @@ func assign_reachable_slot(worker: Dictionary, candidates: Array[Vector2], reser
 		var origin:=Vector2(worker["pos"])
 		var planner=world.movement_system.knowledge.planner(world,int(worker["team"]))
 		var best: Variant = null
-		var best_cost := INF
+		var best_cost := maximum_travel
 		var best_route: Array[Vector2] = []
 		if probe != null: portion_started = Time.get_ticks_usec()
 		for candidate in available.slice(0,32):
