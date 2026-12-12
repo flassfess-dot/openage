@@ -89,7 +89,8 @@ static func member_waypoint_sets(plan_data: Dictionary, member_count: int, forma
 	var modes: Array = plan_data.get("modes", [])
 	var previous_columns := 0
 	for index in range(route.size()):
-		var count := int(columns[index]) if index < columns.size() else (1 if modes[index] == "compressed" else 0)
+		var mode := String(modes[index]) if index < modes.size() else "preferred"
+		var count := int(columns[index]) if index < columns.size() else (1 if mode == "compressed" else 0)
 		var is_final := index == route.size() - 1
 		var turn := bool(plan_data.get("bends", {}).get(index, false))
 		if count != previous_columns or is_final or turn:

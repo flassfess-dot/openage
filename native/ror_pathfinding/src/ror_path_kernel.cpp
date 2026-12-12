@@ -134,6 +134,26 @@ void RoRPathKernel::configure_movement_snapshot(
         const PackedInt32Array &priorities,
         const PackedFloat32Array &health,
         const PackedByteArray &solid_animals) {
+    // Compatibility entry point: the packed float32 API widens into the internal
+    // float64 generation. Dictionary-based gameplay paths never quantize.
+    PackedFloat64Array radii64, clearances64, health64;
+    radii64.resize(radii.size());
+    clearances64.resize(clearances.size());
+    health64.resize(health.size());
+    for (int64_t i = 0; i < radii.size(); ++i) radii64[i] = double(radii[i]);
+    for (int64_t i = 0; i < clearances.size(); ++i) clearances64[i] = double(clearances[i]);
+    for (int64_t i = 0; i < health.size(); ++i) health64[i] = double(health[i]);
+    configure_movement_snapshot_double(ids, positions, radii64, clearances64, priorities, health64, solid_animals);
+}
+
+void RoRPathKernel::configure_movement_snapshot_double(
+        const PackedInt32Array &ids,
+        const PackedVector2Array &positions,
+        const PackedFloat64Array &radii,
+        const PackedFloat64Array &clearances,
+        const PackedInt32Array &priorities,
+        const PackedFloat64Array &health,
+        const PackedByteArray &solid_animals) {
     movement_domains_.clear();
     movement_restrictions_.clear();
     auto next = std::make_shared<MovementSnapshot>();
@@ -147,28 +167,44 @@ void RoRPathKernel::configure_movement_snapshot(
     next->solid_animals.resize(static_cast<size_t>(count));
     next->index_by_id.clear();
     next->buckets.clear();
-    next->maximum_radius = 0.0f;
-    next->maximum_clearance = 0.0f;
+    next->bucket_max_radius.clear();
+    next->maximum_radius = 0.0;
+    next->maximum_clearance = 0.0;
     for (int64_t index = 0; index < count; ++index) {
         const size_t stored = static_cast<size_t>(index);
         next->ids[stored] = ids[index];
         next->positions[stored] = positions[index];
-        next->radii[stored] = std::max(0.0f, radii[index]);
-        next->clearances[stored] = std::max(0.0f, clearances[index]);
+        next->radii[stored] = std::max(0.0, radii[index]);
+        next->clearances[stored] = std::max(0.0, clearances[index]);
         next->priorities[stored] = priorities[index];
         next->health[stored] = health[index];
         next->solid_animals[stored] = index < solid_animals.size() ? solid_animals[index] : 0;
         next->index_by_id[next->ids[stored]] = static_cast<int32_t>(index);
-        if (next->health[stored] <= 0.0f) {
+        if (next->health[stored] <= 0.0) {
             continue;
         }
         next->maximum_radius = std::max(next->maximum_radius, next->radii[stored]);
         next->maximum_clearance = std::max(next->maximum_clearance, next->clearances[stored]);
         const int32_t bucket_x = static_cast<int32_t>(std::floor(next->positions[stored].x / 2.0));
         const int32_t bucket_y = static_cast<int32_t>(std::floor(next->positions[stored].y / 2.0));
-        next->buckets[movement_bucket_key(bucket_x, bucket_y)].push_back(static_cast<int32_t>(index));
+        const int64_t key = movement_bucket_key(bucket_x, bucket_y);
+        next->buckets[key].push_back(static_cast<int32_t>(index));
+        next->bucket_max_radius[key] = std::max(next->bucket_max_radius[key], next->radii[stored]);
     }
     movement_ = next;
+}
+
+void RoRPathKernel::refresh_bucket_max_radius(MovementSnapshot &snapshot, int64_t key) {
+    const auto bucket = snapshot.buckets.find(key);
+    if (bucket == snapshot.buckets.end() || bucket->second.empty()) {
+        snapshot.bucket_max_radius.erase(key);
+        return;
+    }
+    double maximum = 0.0;
+    for (const int32_t slot : bucket->second) {
+        maximum = std::max(maximum, snapshot.radii[static_cast<size_t>(slot)]);
+    }
+    snapshot.bucket_max_radius[key] = maximum;
 }
 
 // Owner-thread extraction preserves legacy float32 packing and neighbor order.
@@ -288,7 +324,7 @@ Dictionary RoRPathKernel::configure_movement_entity_rows(const Array &units, boo
     if (!stable) {
         PackedInt32Array ids, priorities;
         PackedVector2Array positions;
-        PackedFloat32Array radii, clearances, health;
+        PackedFloat64Array radii, clearances, health;
         PackedByteArray solid;
         std::vector<String> domains;
         domains.resize(size_t(count));
@@ -309,7 +345,7 @@ Dictionary RoRPathKernel::configure_movement_entity_rows(const Array &units, boo
                 tags.has(ROR_FIELD("predator")) || tags.has(ROR_FIELD("huntable")) ||
                 ((kind == "gazelle" || kind == "elephant" || kind == "lion" || kind == "alligator" || kind == "crocodile") && int64_t(unit.get(k_team, 0)) == 0);
         }
-        configure_movement_snapshot(ids, positions, radii, clearances, priorities, health, solid);
+        configure_movement_snapshot_double(ids, positions, radii, clearances, priorities, health, solid);
         movement_domains_.swap(domains);
         movement_restrictions_.swap(restrictions);
         stats[ROR_FIELD("updated")] = count; stats[ROR_FIELD("bucket_updates")] = count;
@@ -342,10 +378,10 @@ Dictionary RoRPathKernel::apply_movement_entities(const std::vector<MovementEnti
         const Dictionary &unit = change.entity;
         const size_t slot = change.slot;
         const Vector2 position = change.geometry ? Vector2(unit[ROR_FIELD("pos")]) : movement_->positions[slot];
-        const float radius = change.geometry ? std::max(0.0f, float(double(unit[ROR_FIELD("footprint_radius")]))) : movement_->radii[slot];
-        const float clearance = change.geometry ? std::max(0.0f, float(double(unit[ROR_FIELD("minimum_clearance")]))) : movement_->clearances[slot];
+        const double radius = change.geometry ? std::max(0.0, double(unit[ROR_FIELD("footprint_radius")])) : movement_->radii[slot];
+        const double clearance = change.geometry ? std::max(0.0, double(unit[ROR_FIELD("minimum_clearance")])) : movement_->clearances[slot];
         const int32_t priority = change.geometry ? int32_t(int64_t(unit[ROR_FIELD("push_priority")])) : movement_->priorities[slot];
-        const float health = change.health ? float(double(unit[ROR_FIELD("hp")])) : movement_->health[slot];
+        const double health = change.health ? double(unit[ROR_FIELD("hp")]) : movement_->health[slot];
         uint8_t solid = movement_->solid_animals[slot];
         if (change.health) {
             const Variant explicit_solid = unit.get(ROR_FIELD("solid_animal"), Variant());
@@ -365,7 +401,7 @@ Dictionary RoRPathKernel::apply_movement_entities(const std::vector<MovementEnti
             next = copied_generation ? std::make_shared<MovementSnapshot>(*movement_) : std::const_pointer_cast<MovementSnapshot>(movement_);
         }
         ++updated;
-        const bool old_alive = movement_->health[slot] > 0.0f, alive = health > 0.0f;
+        const bool old_alive = movement_->health[slot] > 0.0, alive = health > 0.0;
         const int64_t old_key = movement_bucket_key(static_cast<int32_t>(std::floor(movement_->positions[slot].x / 2.0)), static_cast<int32_t>(std::floor(movement_->positions[slot].y / 2.0)));
         const int64_t key = movement_bucket_key(static_cast<int32_t>(std::floor(position.x / 2.0)), static_cast<int32_t>(std::floor(position.y / 2.0)));
         if (old_alive != alive || (alive && old_key != key)) {
@@ -373,13 +409,17 @@ Dictionary RoRPathKernel::apply_movement_entities(const std::vector<MovementEnti
                 auto &bucket = next->buckets[old_key];
                 bucket.erase(std::remove(bucket.begin(), bucket.end(), static_cast<int32_t>(slot)), bucket.end());
                 if (bucket.empty()) next->buckets.erase(old_key);
+                refresh_bucket_max_radius(*next, old_key);
             }
             if (alive) {
                 auto &bucket = next->buckets[key];
                 // Original configure emits slot order; retain its floating-point sum order.
                 bucket.insert(std::lower_bound(bucket.begin(), bucket.end(), static_cast<int32_t>(slot)), static_cast<int32_t>(slot));
+                refresh_bucket_max_radius(*next, key);
             }
             ++bucket_updates;
+        } else if (alive && radius != movement_->radii[slot]) {
+            refresh_bucket_max_radius(*next, key);
         }
         maxima_dirty = maxima_dirty || old_alive != alive || radius != movement_->radii[slot] || clearance != movement_->clearances[slot];
         next->positions[slot] = position; next->radii[slot] = radius; next->clearances[slot] = clearance;
@@ -391,8 +431,8 @@ Dictionary RoRPathKernel::apply_movement_entities(const std::vector<MovementEnti
     stats[ROR_FIELD("generation_copies")] = copied_generation ? 1 : 0;
     if (next) {
         if (maxima_dirty) {
-            next->maximum_radius = 0.0f; next->maximum_clearance = 0.0f;
-            for (size_t i = 0; i < next->ids.size(); ++i) if (next->health[i] > 0.0f) {
+            next->maximum_radius = 0.0; next->maximum_clearance = 0.0;
+            for (size_t i = 0; i < next->ids.size(); ++i) if (next->health[i] > 0.0) {
                 next->maximum_radius = std::max(next->maximum_radius, next->radii[i]);
                 next->maximum_clearance = std::max(next->maximum_clearance, next->clearances[i]);
             }
@@ -439,8 +479,21 @@ Vector4 RoRPathKernel::calculate_movement(int32_t unit_id, const Vector2 &target
     movement_candidates_.clear();
     for (int32_t y = minimum_y; y <= maximum_y; ++y) {
         for (int32_t x = minimum_x; x <= maximum_x; ++x) {
-            const auto bucket = movement_->buckets.find(movement_bucket_key(x, y));
+            const int64_t key = movement_bucket_key(x, y);
+            const auto bucket = movement_->buckets.find(key);
             if (bucket == movement_->buckets.end()) {
+                continue;
+            }
+            // Per-bucket radius bound: a distant bucket of small bodies cannot
+            // reach this unit even though the global maximum widens the scan.
+            const auto bound = movement_->bucket_max_radius.find(key);
+            const double bucket_maximum = bound != movement_->bucket_max_radius.end() ? bound->second : movement_->maximum_radius;
+            const double nearest_x = std::clamp(static_cast<double>(position.x), 2.0 * x, 2.0 * x + 2.0);
+            const double nearest_y = std::clamp(static_cast<double>(position.y), 2.0 * y, 2.0 * y + 2.0);
+            const double gap_x = static_cast<double>(position.x) - nearest_x;
+            const double gap_y = static_cast<double>(position.y) - nearest_y;
+            const double bucket_reach = query_radius + bucket_maximum;
+            if (gap_x * gap_x + gap_y * gap_y > bucket_reach * bucket_reach) {
                 continue;
             }
             for (const int32_t candidate_index : bucket->second) {
@@ -461,7 +514,7 @@ Vector4 RoRPathKernel::calculate_movement(int32_t unit_id, const Vector2 &target
     Vector2 avoidance;
     for (const int32_t candidate_index : movement_candidates_) {
         const size_t candidate = static_cast<size_t>(candidate_index);
-        if (movement_->health[candidate] <= 0.0f) {
+        if (movement_->health[candidate] <= 0.0) {
             continue;
         }
         Vector2 gap = position - movement_->positions[candidate];
@@ -507,7 +560,7 @@ Vector4 RoRPathKernel::calculate_movement(int32_t unit_id, const Vector2 &target
     };
     for (const int32_t candidate_index : movement_candidates_) {
         const size_t candidate = static_cast<size_t>(candidate_index);
-        if (movement_->health[candidate] <= 0.0f) continue;
+        if (movement_->health[candidate] <= 0.0) continue;
         const Vector2 gap = position - movement_->positions[candidate];
         const double radius = own_radius + movement_->radii[candidate] + 0.03;
         if (!crosses(gap, velocity * delta, radius)) continue;
@@ -518,7 +571,7 @@ Vector4 RoRPathKernel::calculate_movement(int32_t unit_id, const Vector2 &target
     if (!velocity.is_equal_approx(pre_collision_velocity)) {
         for (const int32_t candidate_index : movement_candidates_) {
             const size_t candidate = static_cast<size_t>(candidate_index);
-            if (movement_->health[candidate] <= 0.0f) continue;
+            if (movement_->health[candidate] <= 0.0) continue;
             if (crosses(position - movement_->positions[candidate], velocity * delta, own_radius + movement_->radii[candidate] + 0.03)) velocity = Vector2();
         }
         // A tangent chosen to avoid a body still obeys the physical terrain mask.
@@ -555,7 +608,7 @@ bool RoRPathKernel::update_walkable(int64_t revision, const PackedInt32Array &in
         else it = components_by_radius_.erase(it);
     }
     ++walkability_version_;
-    clear_raw_routes();
+    invalidate_raw_routes(changed);
     revision_ = revision;
     return true;
 }
@@ -824,10 +877,75 @@ bool RoRPathKernel::cells_connected(const Vector2i &start, const Vector2i &goal,
 void RoRPathKernel::clear_raw_routes() {
     if (route_cache_profile_ && !raw_routes_.empty()) ++route_invalidations_;
     raw_routes_.clear();
+    raw_route_bounds_.clear();
     raw_route_fifo_.clear();
     raw_route_bytes_ = 0;
     cached_search_version_ = -1;
     cached_search_path_ = PackedInt32Array();
+    cached_search_bounds_valid_ = false;
+}
+
+Rect2i RoRPathKernel::route_bounds(const PackedInt32Array &path, double radius) {
+    // Same margin convention as the script geometry journal: ceil(radius) + 1.
+    const int32_t margin = static_cast<int32_t>(std::ceil(std::max(0.0, radius))) + 1;
+    Rect2i bounds;
+    bool first = true;
+    for (int64_t i = 0; i + 1 < path.size(); i += 2) {
+        const Vector2i cell(path[i], path[i + 1]);
+        if (first) { bounds = Rect2i(cell, Vector2i(1, 1)); first = false; }
+        else bounds = bounds.expand(cell);
+    }
+    if (first) return Rect2i();
+    bounds.position -= Vector2i(margin, margin);
+    bounds.size += Vector2i(2 * margin, 2 * margin);
+    return bounds;
+}
+
+void RoRPathKernel::invalidate_raw_routes(const std::vector<int32_t> &changed) {
+    if (changed.empty()) return;
+    // Localized edits keep unrelated warm routes, mirroring the script cache's
+    // bounds invalidation. Small patches test exact cells; large exploration
+    // batches use the conservative union rect.
+    Rect2i union_rect;
+    bool first = true;
+    for (const int32_t index : changed) {
+        const Vector2i cell(index % width_, index / width_);
+        if (first) { union_rect = Rect2i(cell, Vector2i(1, 1)); first = false; }
+        else union_rect = union_rect.expand(cell);
+    }
+    const bool exact = changed.size() <= 256;
+    const auto intersects_change = [&](const Rect2i &bounds) {
+        if (exact) {
+            for (const int32_t index : changed) {
+                if (bounds.has_point(Vector2i(index % width_, index / width_))) return true;
+            }
+            return false;
+        }
+        return bounds.intersects(union_rect);
+    };
+    for (auto it = raw_routes_.begin(); it != raw_routes_.end();) {
+        const auto bounds_it = raw_route_bounds_.find(it->first);
+        const bool hit = bounds_it == raw_route_bounds_.end() || intersects_change(bounds_it->second);
+        if (hit) {
+            raw_route_bytes_ -= it->second.size() * int64_t(sizeof(int32_t));
+            raw_route_fifo_.erase(std::remove(raw_route_fifo_.begin(), raw_route_fifo_.end(), it->first), raw_route_fifo_.end());
+            raw_route_bounds_.erase(it->first);
+            it = raw_routes_.erase(it);
+            if (route_cache_profile_) ++route_invalidations_;
+        } else {
+            ++it;
+        }
+    }
+    if (cached_search_bounds_valid_) {
+        if (intersects_change(cached_search_bounds_)) {
+            cached_search_version_ = -1;
+            cached_search_path_ = PackedInt32Array();
+            cached_search_bounds_valid_ = false;
+        } else {
+            // The route provably avoids the edit; keep it warm across the bump.
+            cached_search_version_ = walkability_version_;
+        }
+    }
 }
 
 void RoRPathKernel::configure_route_cache(bool enabled, bool profile, bool reference) {
@@ -861,6 +979,7 @@ PackedInt32Array RoRPathKernel::find_cell_path(const Vector2i &start, const Vect
     }
     cached_search_version_ = -1;
     cached_search_path_ = PackedInt32Array();
+    cached_search_bounds_valid_ = false;
     uint64_t radius_bits = 0;
     const double normalized_radius = radius == 0.0 ? 0.0 : radius;
     std::memcpy(&radius_bits, &normalized_radius, sizeof(radius_bits));
@@ -891,16 +1010,17 @@ PackedInt32Array RoRPathKernel::find_cell_path(const Vector2i &start, const Vect
         result = search_cell_path_uncached(start, goal, radius);
         if (route_cache_profile_) { ++raw_searches_; raw_expanded_ += last_expanded_nodes_; raw_search_us_ += elapsed(started); }
         // Packed arrays are value/COW results. FIFO and bytes are both bounded;
-        // every mask generation clears all entries before any later query.
+        // mask patches invalidate only routes whose bounds meet the edit.
         const int64_t bytes = result.size() * int64_t(sizeof(int32_t));
         if (route_cache_enabled_ && std::isfinite(radius) && !result.is_empty() && result.size() <= 32768) {
             while (!raw_route_fifo_.empty() && (raw_routes_.size() >= 128 || raw_route_bytes_ + bytes > 1048576)) {
                 const auto first = raw_routes_.find(raw_route_fifo_.front());
-                if (first != raw_routes_.end()) { raw_route_bytes_ -= first->second.size() * int64_t(sizeof(int32_t)); raw_routes_.erase(first); }
+                if (first != raw_routes_.end()) { raw_route_bytes_ -= first->second.size() * int64_t(sizeof(int32_t)); raw_routes_.erase(first); raw_route_bounds_.erase(raw_route_fifo_.front()); }
                 raw_route_fifo_.pop_front();
                 if (route_cache_profile_) ++route_evictions_;
             }
             raw_routes_.emplace(key, result);
+            raw_route_bounds_[key] = route_bounds(result, radius);
             raw_route_fifo_.push_back(key);
             raw_route_bytes_ += bytes;
             if (route_cache_profile_) { route_peak_bytes_ = std::max(route_peak_bytes_, raw_route_bytes_); route_peak_entries_ = std::max(route_peak_entries_, int64_t(raw_routes_.size())); }
@@ -910,6 +1030,8 @@ PackedInt32Array RoRPathKernel::find_cell_path(const Vector2i &start, const Vect
         cached_search_version_ = walkability_version_;
         cached_search_start_ = start; cached_search_goal_ = goal;
         cached_search_radius_ = radius; cached_search_path_ = result;
+        cached_search_bounds_ = route_bounds(result, radius);
+        cached_search_bounds_valid_ = true;
     }
     return result;
 }
@@ -1467,25 +1589,31 @@ PackedVector2Array RoRPathKernel::finish_world_path(const Vector2 &origin, const
     const Vector2 end = result[result.size() - 1];
     const PackedInt32Array cells = find_cell_path(start, goal, radius);
     if (cells.is_empty()) return PackedVector2Array();
+    const bool origin_blocked = !position_walkable(origin, radius);
     PackedVector2Array candidates;
-    if (!origin.is_equal_approx(start_center)) candidates.append(start_center);
+    // A blocked origin escapes to the first legal candidate. When the start
+    // cell itself is occupied, its centre is not a legal escape point.
+    if (!origin.is_equal_approx(start_center) && (!origin_blocked || position_walkable(start_center, radius))) candidates.append(start_center);
     for (int64_t i = 2; i + 1 < cells.size(); i += 2) candidates.append(Vector2(cells[i], cells[i + 1]) + Vector2(0.5, 0.5));
     if (candidates.is_empty() || !candidates[candidates.size() - 1].is_equal_approx(end)) candidates.append(end);
     return smooth_swept_world_path(origin, candidates, radius, start_center);
 }
 
 PackedVector2Array RoRPathKernel::smooth_swept_world_path(const Vector2 &origin, const PackedVector2Array &candidates, double radius, const Vector2 &escape_center) const {
+    (void)escape_center;
     PackedVector2Array result;
     if (candidates.is_empty()) return result;
     Vector2 cursor = origin;
     int64_t first = 0;
     bool cursor_walkable = position_walkable(cursor, radius);
     if (!cursor_walkable) {
-        if (!candidates[0].is_equal_approx(escape_center)) return result;
-        result.append(escape_center);
-        cursor = escape_center;
+        // Escape hop mirroring the script reference: the first leg from an
+        // overlapped origin is exempt, but its endpoint must itself be legal.
+        if (!position_walkable(candidates[0], radius)) return result;
+        result.append(candidates[0]);
+        cursor = candidates[0];
         first = 1;
-        if (first < candidates.size()) cursor_walkable = position_walkable(cursor, radius);
+        cursor_walkable = true;
     }
     // Endpoint validity is invariant during this synchronous query. Lazily
     // inspect only candidates the original farthest-first loop would visit.

@@ -8,6 +8,9 @@ const ROLE_WEIGHT: float = 25.0
 # Tactical groups need a minimum-distance assignment when rotating; spatial
 # ordering alone produces crossed paths inside a hundred-member block.
 const EXACT_ASSIGNMENT_LIMIT: int = 128
+# Comparators quantize floats to a fixed grid so equality is transitive (a strict
+# weak order); is_equal_approx alone is not transitive at tolerance boundaries.
+const ORDER_QUANTUM: float = 1024.0
 const ROLE_ORDER := [
 	Roles.PRIEST,
 	Roles.SIEGE,
@@ -108,7 +111,15 @@ static func _assign_scalable(ordered_units: Array, slots: Array, count: int, pre
 			var right_id := int(right["id"])
 			var a: Vector2 = spatial_keys[left_id]
 			var b: Vector2 = spatial_keys[right_id]
-			return a.y < b.y or (is_equal_approx(a.y, b.y) and (a.x < b.x or (is_equal_approx(a.x, b.x) and left_id < right_id))))
+			var ay := _q(a.y)
+			var by := _q(b.y)
+			if ay != by:
+				return ay < by
+			var ax := _q(a.x)
+			var bx := _q(b.x)
+			if ax != bx:
+				return ax < bx
+			return left_id < right_id)
 		# If this role receives every remaining slot, ranking them by role and
 		# immediately sorting them spatially again cannot change the assignment.
 		if members.size() < available_slots.size():
@@ -120,11 +131,30 @@ static func _assign_scalable(ordered_units: Array, slots: Array, count: int, pre
 				var a: Vector3 = role_keys[int(left["slot_id"])]
 				var b: Vector3 = role_keys[int(right["slot_id"])]
 				return _vector3_less(a, b) if a != b else int(left["slot_id"]) < int(right["slot_id"]))
-		var selected_slots: Array = available_slots.slice(0, members.size())
-		available_slots = available_slots.slice(members.size())
+		var take := mini(members.size(), available_slots.size())
+		var selected_slots: Array = available_slots.slice(0, take)
+		available_slots = available_slots.slice(take)
 		selected_slots.sort_custom(_slot_spatial_less)
-		for member_index in range(members.size()):
+		for member_index in range(take):
 			result[int(members[member_index]["id"])] = int(selected_slots[member_index]["slot_id"])
+	# F16: guarantee a total bijection. Any member still unassigned (a role band
+	# that ran out of slots, or a role outside ROLE_ORDER) takes the next free
+	# slot in stable id order, so no member is left without a slot (eternal TRAVEL).
+	var assigned_slot_ids: Dictionary = {}
+	for slot_id in result.values():
+		assigned_slot_ids[int(slot_id)] = true
+	var free_slots: Array = []
+	for slot in slots:
+		if not assigned_slot_ids.has(int(slot["slot_id"])):
+			free_slots.append(slot)
+	free_slots.sort_custom(func(left, right): return int(left["slot_id"]) < int(right["slot_id"]))
+	var leftover_units: Array = []
+	for unit in ordered_units:
+		if not result.has(int(unit["id"])):
+			leftover_units.append(unit)
+	leftover_units.sort_custom(func(left, right): return int(left["id"]) < int(right["id"]))
+	for index in range(mini(leftover_units.size(), free_slots.size())):
+		result[int(leftover_units[index]["id"])] = int(free_slots[index]["slot_id"])
 	return result
 
 
@@ -171,12 +201,20 @@ static func _role_slot_key(role: String, local: Vector2, middle_y: float) -> Vec
 			return Vector3(absf(local.y - middle_y), absf(local.x), local.x)
 
 
+static func _q(value: float) -> int:
+	return roundi(value * ORDER_QUANTUM)
+
+
 static func _vector3_less(left: Vector3, right: Vector3) -> bool:
-	if not is_equal_approx(left.x, right.x):
-		return left.x < right.x
-	if not is_equal_approx(left.y, right.y):
-		return left.y < right.y
-	return left.z < right.z
+	var lx := _q(left.x)
+	var rx := _q(right.x)
+	if lx != rx:
+		return lx < rx
+	var ly := _q(left.y)
+	var ry := _q(right.y)
+	if ly != ry:
+		return ly < ry
+	return _q(left.z) < _q(right.z)
 
 
 static func _unit_spatial_less(left: Dictionary, right: Dictionary, forward: Vector2 = Vector2.DOWN) -> bool:
@@ -185,13 +223,29 @@ static func _unit_spatial_less(left: Dictionary, right: Dictionary, forward: Vec
 	var right_world: Vector2 = right.get("pos", Vector2.ZERO)
 	var left_position := Vector2(left_world.dot(right_axis), left_world.dot(forward))
 	var right_position := Vector2(right_world.dot(right_axis), right_world.dot(forward))
-	return left_position.y < right_position.y or (is_equal_approx(left_position.y, right_position.y) and (left_position.x < right_position.x or (is_equal_approx(left_position.x, right_position.x) and int(left["id"]) < int(right["id"]))))
+	var ly := _q(left_position.y)
+	var ry := _q(right_position.y)
+	if ly != ry:
+		return ly < ry
+	var lx := _q(left_position.x)
+	var rx := _q(right_position.x)
+	if lx != rx:
+		return lx < rx
+	return int(left["id"]) < int(right["id"])
 
 
 static func _slot_spatial_less(left: Dictionary, right: Dictionary) -> bool:
 	var left_position: Vector2 = left.get("local", left.get("world", Vector2.ZERO))
 	var right_position: Vector2 = right.get("local", right.get("world", Vector2.ZERO))
-	return left_position.y < right_position.y or (is_equal_approx(left_position.y, right_position.y) and (left_position.x < right_position.x or (is_equal_approx(left_position.x, right_position.x) and int(left["slot_id"]) < int(right["slot_id"]))))
+	var ly := _q(left_position.y)
+	var ry := _q(right_position.y)
+	if ly != ry:
+		return ly < ry
+	var lx := _q(left_position.x)
+	var rx := _q(right_position.x)
+	if lx != rx:
+		return lx < rx
+	return int(left["slot_id"]) < int(right["slot_id"])
 
 
 static func total_distance_squared(units: Array, slots: Array, assignments: Dictionary) -> float:

@@ -121,6 +121,8 @@ func test_manual_move_ignores_visible_enemy_building() -> void:
 
 
 func test_lost_visibility_and_leash_end_autonomous_contact() -> void:
+	# A target that leaves both vision and the leash ends on the leash reason:
+	# the visibility grace no longer masks the dominant distance failure.
 	var hidden_world = open_world()
 	var seeker: Dictionary = fighter(hidden_world, 1, Vector2(3.0, 3.0), "aggressive")
 	var hidden_enemy: Dictionary = fighter(hidden_world, 2, Vector2(5.0, 3.0), "passive")
@@ -130,8 +132,30 @@ func test_lost_visibility_and_leash_end_autonomous_contact() -> void:
 	hidden_enemy["pos"] = Vector2(18.0, 18.0)
 	hidden_world.update_fog_of_war()
 	hidden_controller.advance_frame(0.05, 1, 2)
-	assert_equal(seeker["task"], "idle", "autonomous attacker stops after losing target visibility")
-	assert_equal(seeker["diagnostic_reason"], "combat_complete:target_lost", "lost visibility has a stable terminal reason")
+	assert_equal(seeker["task"], "idle", "autonomous attacker stops after the target leaves the leash")
+	assert_equal(seeker["diagnostic_reason"], "combat_complete:leash_exceeded", "far target ends on the leash reason")
+
+	# A fogged target that stays inside the leash remains engaged during the
+	# grace window and ends with target_lost only after the window expires.
+	var fog_world = open_world()
+	var fog_seeker: Dictionary = fighter(fog_world, 1, Vector2(3.0, 3.0), "aggressive")
+	var fog_enemy: Dictionary = fighter(fog_world, 2, Vector2(5.0, 3.0), "passive")
+	# The grace window must be observed without the target dying mid-test.
+	fog_enemy["hp"] = 100000.0
+	fog_enemy["max_hp"] = 100000.0
+	fog_world.update_fog_of_war()
+	var fog_controller := GameController.new(fog_world)
+	fog_controller._run_fixed_tick(1, 2)
+	assert_equal(fog_seeker["task"], "attack", "visibility fixture engages")
+	fog_seeker["components"]["vision"]["range"] = 0.5
+	fog_world.update_fog_of_war()
+	# Exact fixed ticks: advance_frame's float accumulator can run two ticks.
+	for grace_tick in range(12):
+		fog_controller._run_fixed_tick(1, 2)
+		assert_equal(fog_seeker["task"], "attack", "grace keeps the fogged engagement at tick %d" % grace_tick)
+	fog_controller._run_fixed_tick(1, 2)
+	assert_equal(fog_seeker["task"], "idle", "fogged target is lost after the grace window")
+	assert_equal(fog_seeker["diagnostic_reason"], "combat_complete:target_lost", "lost visibility has a stable terminal reason")
 
 	var leash_world = open_world()
 	var guarded: Dictionary = fighter(leash_world, 1, Vector2(3.0, 8.0), "aggressive")

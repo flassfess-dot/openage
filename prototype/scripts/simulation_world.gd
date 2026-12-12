@@ -2689,6 +2689,10 @@ func finish_combat(unit: Dictionary, reason: String = "target_unavailable") -> v
 	combat_system.finish_combat(unit, reason)
 
 
+func compact_attackers_of(target_id: int) -> void:
+	combat_system.compact_attackers_of(target_id)
+
+
 func _finish_combat(unit: Dictionary, reason: String = "target_unavailable") -> void:
 	combat_system.finish_combat(unit, reason)
 

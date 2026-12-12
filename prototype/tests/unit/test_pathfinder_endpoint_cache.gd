@@ -22,6 +22,11 @@ func _initialize() -> void:
 		check(finder.find_path(Vector2(3.5, 3.5), Vector2(30.5, 30.5), "water").is_empty() and grid.checks == initial_checks and finder.cache_hits == 1, "repeated failed requests skip endpoint normalization completely")
 		grid.configure_terrain(func(_cell): return "water")
 		check(not finder.find_path(Vector2(3.5, 3.5), Vector2(30.5, 30.5), "water").is_empty(), "changed terrain invalidates the cached endpoint failure")
+		# Sub-1e-4 distinct goals must not share a cache entry built for another
+		# exact endpoint (former %.4f key quantization).
+		var near_goal := Vector2(30.50001, 30.5)
+		var near_route: Array = finder.find_path(Vector2(3.5, 3.5), near_goal, "water")
+		check(not near_route.is_empty() and near_route.back() == near_goal, "near-distinct goal receives its own exact endpoint (native=%s)" % native)
 		grid.occupy([Vector2i(30, 30)], "building", 100)
 		var first: Array = finder.find_path(Vector2(3.5, 3.5), Vector2(30.5, 30.5), "water")
 		var before: int = grid.checks

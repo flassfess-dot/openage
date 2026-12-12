@@ -582,6 +582,8 @@ func _advance_motion_body(unit: Dictionary, delta: float, planner, simulation_wo
 			movement_reason = "local_obstacle"
 		elif native_state == 2:
 			movement_reason = "local_blocked"
+		elif native_state < 0:
+			movement_reason = "native_movement_unavailable"
 		simulation_world.movement_native_unit_updates += 1
 		simulation_world.movement_native_neighbor_candidates += maxi(0, roundi(native_result.w))
 	else:
@@ -1568,7 +1570,11 @@ func _formation_yield_velocity(unit: Dictionary, neighbors: Array, delta: float)
 func _formation_yield_velocity_script(unit: Dictionary, neighbors: Array, delta: float) -> Variant:
 	var blocker: Variant = null
 	for other in neighbors:
-		if int(other["formation_group_id"]) != int(unit["formation_group_id"]) or int(other["id"]) >= int(unit["id"]) or int(other["stuck_ticks"]) < 4: continue
+		# Right-of-way is deterministic by id across friendly formations, not
+		# only within one group: two groups meeting head-on in a gate let the
+		# lower-id side pass instead of deadlocking until the terminal stop.
+		if int(other["id"]) >= int(unit["id"]) or int(other["stuck_ticks"]) < 4: continue
+		if int(other.get("team", 0)) != int(unit.get("team", 0)): continue
 		if Vector2(other["pos"]).distance_to(unit["pos"]) > 1.5: continue
 		if blocker == null or int(other["id"]) < int(blocker["id"]): blocker = other
 	if blocker == null: return null

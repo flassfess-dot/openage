@@ -1666,18 +1666,21 @@ Vector2 RoRReadModelKernel::constrain_mobile_velocity(const Dictionary &unit, co
 }
 
 Vector3 RoRReadModelKernel::formation_yield_velocity(Dictionary unit, const Array &neighbors, double delta, Object *planner) const {
-    static const Variant group("formation_group_id"), id("id"), ticks("stuck_ticks"), pos("pos"), destination("destination");
+    static const Variant id("id"), ticks("stuck_ticks"), pos("pos"), destination("destination"), team_key("team");
     static const Variant progress("navigation_progress"), yield_ticks("formation_yield_ticks"), speed_key("speed"), scale("cohesion_speed_scale");
     static const Variant radius("footprint_radius"), domain("movement_domain"), restriction("terrain_restriction");
     static const StringName resolve("_native_kernel_for");
     if (delta <= 0.0 || unit.is_read_only()) return Vector3(0, 0, -1);
-    const int64_t own_group = unit[group], own_id = unit[id];
+    const int64_t own_id = unit[id];
     const Vector2 position = unit[pos];
     bool blocked = false;
     for (int64_t i = 0; i < neighbors.size(); ++i) {
         if (neighbors[i].get_type() != Variant::DICTIONARY) return Vector3(0, 0, -1);
         const Dictionary other = neighbors[i];
-        if (int64_t(other[group]) != own_group || int64_t(other[id]) >= own_id || int64_t(other[ticks]) < 4) continue;
+        // Deterministic right-of-way by id across friendly formations (mirrors
+        // the script reference): head-on groups in a gate let lower ids pass.
+        if (int64_t(other[id]) >= own_id || int64_t(other[ticks]) < 4) continue;
+        if (int64_t(other.get(team_key, 0)) != int64_t(unit.get(team_key, 0))) continue;
         if (Vector2(other[pos]).distance_to(position) > 1.5) continue;
         blocked = true;
     }

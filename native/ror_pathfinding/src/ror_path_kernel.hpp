@@ -10,10 +10,12 @@
 #include <godot_cpp/classes/ref.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_vector2_array.hpp>
 #include <godot_cpp/variant/vector4.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
+#include <godot_cpp/variant/rect2i.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/typed_array.hpp>
 #include <godot_cpp/variant/callable.hpp>
@@ -110,7 +112,10 @@ private:
     };
     bool route_cache_enabled_ = true, route_cache_profile_ = false, route_cache_reference_ = false;
     std::unordered_map<RouteKey, PackedInt32Array, RouteKeyHash> raw_routes_;
+    std::unordered_map<RouteKey, Rect2i, RouteKeyHash> raw_route_bounds_;
     std::deque<RouteKey> raw_route_fifo_;
+    Rect2i cached_search_bounds_;
+    bool cached_search_bounds_valid_ = false;
     int64_t raw_route_bytes_ = 0;
     int64_t raw_calls_ = 0, single_hits_ = 0, route_hits_ = 0, raw_searches_ = 0, raw_expanded_ = 0;
     int64_t raw_search_us_ = 0, route_hit_us_ = 0, route_evictions_ = 0, route_invalidations_ = 0;
@@ -118,6 +123,8 @@ private:
     int64_t route_peak_bytes_ = 0, route_peak_entries_ = 0;
     PackedInt32Array search_cell_path_uncached(const Vector2i &start, const Vector2i &goal, double radius);
     void clear_raw_routes();
+    void invalidate_raw_routes(const std::vector<int32_t> &changed);
+    static Rect2i route_bounds(const PackedInt32Array &path, double radius);
     uint32_t search_generation_ = 0;
     std::shared_ptr<std::vector<uint8_t>> walkable_ = std::make_shared<std::vector<uint8_t>>();
     std::vector<double> costs_;
@@ -133,18 +140,23 @@ private:
     bool patch_open_components(double radius, const std::vector<int32_t> &changed,
         std::shared_ptr<const std::vector<int32_t>> &labels) const;
     // All terrain-specific kernels borrow the same immutable neighbor generation.
+    // Physical scalars stay float64 end-to-end: the script reference reads the
+    // same Dictionary doubles, so avoidance arithmetic matches bit-for-bit.
     struct MovementSnapshot {
         std::vector<int32_t> ids;
         std::vector<Vector2> positions;
-        std::vector<float> radii;
-        std::vector<float> clearances;
+        std::vector<double> radii;
+        std::vector<double> clearances;
         std::vector<int32_t> priorities;
-        std::vector<float> health;
+        std::vector<double> health;
         std::vector<uint8_t> solid_animals;
         std::unordered_map<int32_t, int32_t> index_by_id;
         std::unordered_map<int64_t, std::vector<int32_t>> buckets;
-        float maximum_radius = 0.0f;
-        float maximum_clearance = 0.0f;
+        // Largest live radius per bucket: distant buckets full of small bodies
+        // no longer widen every unit's neighbor scan to the global maximum.
+        std::unordered_map<int64_t, double> bucket_max_radius;
+        double maximum_radius = 0.0;
+        double maximum_clearance = 0.0;
     };
     std::shared_ptr<const MovementSnapshot> movement_ = std::make_shared<MovementSnapshot>();
     struct MovementEntityChange {
@@ -155,6 +167,15 @@ private:
     std::vector<String> movement_domains_;
     std::vector<int64_t> movement_restrictions_;
     Dictionary apply_movement_entities(const std::vector<MovementEntityChange> &changes, int64_t checked);
+    void configure_movement_snapshot_double(
+        const PackedInt32Array &ids,
+        const PackedVector2Array &positions,
+        const PackedFloat64Array &radii,
+        const PackedFloat64Array &clearances,
+        const PackedInt32Array &priorities,
+        const PackedFloat64Array &health,
+        const PackedByteArray &solid_animals);
+    static void refresh_bucket_max_radius(MovementSnapshot &snapshot, int64_t key);
 
     bool contains(int32_t x, int32_t y) const;
     bool cell_walkable(int32_t x, int32_t y) const;

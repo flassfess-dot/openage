@@ -20,7 +20,8 @@ static func slot_destination(unit: Dictionary, target: Dictionary, approach: Vec
 	approach = approach.normalized()
 	var lateral := Vector2(-approach.y, approach.x)
 	if role_for(unit) == "ranged":
-		var offset := (float(index) - float(maxi(1, count) - 1) * 0.5) * RANGED_LATERAL_SPACING
+		var spacing := float(unit.get("combat_lateral_spacing", RANGED_LATERAL_SPACING))
+		var offset := (float(index) - float(maxi(1, count) - 1) * 0.5) * spacing
 		var minimum_range := float(unit.get("components", {}).get("combat", {}).get("range_min", 0.0))
 		var occupied_radius := float(target.get("footprint_radius", 0.3)) + float(unit.get("footprint_radius", 0.3))
 		var stand_off := maxf(maxf(1.2, float(unit.get("attack_range", 1.2)) * 0.82), minimum_range + occupied_radius + 0.15)
@@ -127,6 +128,12 @@ static func assign_slots(units: Array, target: Dictionary) -> void:
 
 
 static func _assign_role_slots(units: Array, target: Dictionary, role: String) -> void:
+	# Ranged lines keep at least a body diameter between neighbours; the fixed
+	# 0.75 step is a floor for small archers, not a cap for large siege crews.
+	var lateral_spacing := RANGED_LATERAL_SPACING
+	if role == "ranged":
+		for unit in units:
+			lateral_spacing = maxf(lateral_spacing, float(unit.get("footprint_radius", 0.3)) * 2.0 + float(unit.get("minimum_clearance", 0.06)) + 0.08)
 	for index in range(units.size()):
 		var unit: Dictionary = units[index]
 		var approach: Vector2 = unit["pos"] - target["pos"]
@@ -137,4 +144,6 @@ static func _assign_role_slots(units: Array, target: Dictionary, role: String) -
 		unit["combat_slot_index"] = index
 		unit["combat_slot_count"] = units.size()
 		unit["combat_approach"] = approach.normalized()
+		if role == "ranged":
+			unit["combat_lateral_spacing"] = lateral_spacing
 		unit["combat_destination"] = destination(unit, target)

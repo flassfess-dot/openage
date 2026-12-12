@@ -44,6 +44,9 @@ func corpse_animation_duration(source: Dictionary, team: int) -> float:
 func begin_death(unit: Dictionary, source_context: Dictionary = {}) -> void:
 	if String(unit.get("death_phase", "alive")) != "alive":
 		return
+	# A fallen attacker frees its contact slot; capture the fight before the
+	# task/target fields are cleared so the surviving ring can compact.
+	var freed_target_id := int(unit.get("target_id", -1)) if String(unit.get("task", "")) == "attack" else -1
 	if world.field_service_enabled: world.expedition_field.fallen(world, unit, int(source_context.get("team", 0)))
 	world.dying_units.append(unit)
 	world.transport_system.destroy_cargo(unit)
@@ -82,6 +85,7 @@ func begin_death(unit: Dictionary, source_context: Dictionary = {}) -> void:
 	world.set_entity_field(unit, "formation_shared_isolated", false)
 	world.set_entity_field(unit, "cohesion_speed_scale", 1.0)
 	world.set_entity_field(unit, "combat_destination", null)
+	world.compact_attackers_of(freed_target_id)
 	if not bool(unit.get("population_released", false)):
 		var team := int(unit.get("team", 0))
 		world.economy_system.add_population_points(team, -int(unit.get("population_points_cost", int(unit.get("population_cost", 0)) * SimulationEconomySystem.POPULATION_POINT_SCALE)))

@@ -90,11 +90,31 @@ static func update_active_groups(
 		for unit in members:
 			unit["cohesion_speed_scale"] = 1.0
 			unit["formation_shared_motion"] = false
-		var march_speed := _update_group(members, not group.has_compression)
+		var march_speed := _update_group(members, not _in_compressed_segment(group))
 		group.march_speed = march_speed
 		_steer_open_group(group, members, delta, open_envelopes, grid_revision)
 		_mark_shared_motion(members)
 	_mark_isolated_shared_groups_spatial(groups, has_external_unit_in_bounds, maximum_unit_radius, maximum_unit_clearance)
+
+
+static func _in_compressed_segment(group) -> bool:
+	# Compression is local to the gate the group is crossing now, not a property
+	# of the whole route. Front-hold and steering relax only while the moving
+	# frame is inside a compressed segment, so open stretches keep cohesion.
+	if not group.has_compression:
+		return false
+	var route: Array = group.route
+	var modes: Array = group.corridor_modes
+	if route.is_empty() or modes.is_empty():
+		return true
+	var best_index := 0
+	var best_distance := INF
+	for index in range(route.size()):
+		var distance := Vector2(group.march_anchor).distance_squared_to(Vector2(route[index]))
+		if distance < best_distance:
+			best_distance = distance
+			best_index = index
+	return best_index < modes.size() and String(modes[best_index]) == "compressed"
 
 
 static func _prepare_shared_march(group, members: Array, envelopes: Dictionary, grid_revision: int) -> float:
@@ -181,7 +201,7 @@ static func _steer_open_group(group, members: Array, delta: float, envelopes: Di
 	# A moving reference frame is safe only inside the already validated open
 	# envelope. Chokepoints retain their common corridor waypoints and collision
 	# resolution; no per-tick path queries are introduced by this steering.
-	if group.march_speed <= 0.0 or group.has_compression: return
+	if group.march_speed <= 0.0 or _in_compressed_segment(group): return
 	var moving: Array = []
 	var observed_center := Vector2.ZERO
 	for unit in members:

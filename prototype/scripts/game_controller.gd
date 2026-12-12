@@ -1177,10 +1177,17 @@ func _assign_formation(selected: Array, anchor: Vector2, formation_name: String,
 		spacing = maxf(spacing, float(unit.get("footprint_radius", 0.3)) * 2.0 + float(unit.get("minimum_clearance", 0.0)) + 0.08)
 	var reuse: bool = previous_group != null and previous_group.member_ids == member_ids
 	var same_layout: bool = reuse and previous_group.formation_type == formation_name and previous_group.forward.is_equal_approx(forward) and is_equal_approx(previous_group.spacing, spacing) and previous_group.deployed_columns == 0 and previous_group.slots.size() == ordered.size()
+	# A repeated order keeps each member's relative slot even when the front
+	# rotates a little; only a formation-type change reshuffles the roster.
+	var retain_assignments: bool = reuse and previous_group.formation_type == formation_name
 	var group = previous_group if reuse else FormationGroup.new(next_formation_group_id, member_ids, clamped_anchor, forward, formation_name, spacing)
-	if not reuse: next_formation_group_id += 1
+	if not reuse:
+		next_formation_group_id += 1
+		# A fresh moving frame starts at the group's centre. A reused group keeps
+		# its frame so a repeated order translates the march instead of pulling
+		# everyone back to the centroid ("gathering in the middle").
+		group.march_anchor = center
 	group.anchor = clamped_anchor
-	group.march_anchor = center
 	group.order_kind = "move"
 	group.forward = forward
 	group.spacing = spacing
@@ -1199,7 +1206,7 @@ func _assign_formation(selected: Array, anchor: Vector2, formation_name: String,
 	if same_layout and group.deployed_columns == 0 and previous_assignments.size() == ordered.size():
 		group.assignments = previous_assignments
 	else:
-		group.assign_units(ordered, previous_assignments if same_layout else {})
+		group.assign_units(ordered, previous_assignments if retain_assignments else {})
 	if performance_probe != null:
 		performance_probe.observe_microseconds("formation.assignment", Time.get_ticks_usec() - formation_probe_started)
 		formation_probe_started = Time.get_ticks_usec()
@@ -1242,6 +1249,11 @@ func _assign_formation(selected: Array, anchor: Vector2, formation_name: String,
 		if simulation_world.assign_unit_waypoints(unit, member_waypoints, assigned_slot["world"], prevalidated_direct_routes, route_envelope):
 			simulation_world.set_entity_field(unit, "formation_home", unit["destination"])
 			assigned_slot["world"] = unit["destination"]
+			# Keep the local basis in sync with the reserved world position so
+			# role costs / retention (local) and distance / FSM (world) agree.
+			var slot_offset: Vector2 = Vector2(unit["destination"]) - group.anchor
+			var slot_right := Vector2(group.forward.y, -group.forward.x)
+			assigned_slot["local"] = Vector2(slot_offset.dot(slot_right), slot_offset.dot(group.forward))
 			resolved_count += 1
 		if performance_probe != null: route_microseconds += Time.get_ticks_usec() - member_started
 	if performance_probe != null:
@@ -1319,9 +1331,29 @@ func _reconcile_formation_group(group_id: int, requested_member_ids: Variant = n
 		_update_group_lifecycle(group, members)
 		return
 	var previous_assignments: Dictionary = group.assignments.duplicate(true)
+	# Slot ids are dense indices: a rebuild after casualties renumbers them, so a
+	# raw old index would point at a different position. Retain by matching each
+	# member's old local slot position to the nearest new slot instead.
+	var old_local_by_unit: Dictionary = {}
+	for unit_id in previous_assignments:
+		var old_slot_index := int(previous_assignments[unit_id])
+		if old_slot_index >= 0 and old_slot_index < group.slots.size():
+			old_local_by_unit[unit_id] = Vector2(group.slots[old_slot_index]["local"])
 	group.member_ids = current_ids
 	group.rebuild_slots()
-	group.assign_units(members, previous_assignments)
+	var remapped_assignments: Dictionary = {}
+	for unit_id in old_local_by_unit:
+		var old_local: Vector2 = old_local_by_unit[unit_id]
+		var best_index := -1
+		var best_distance := INF
+		for index in range(group.slots.size()):
+			var distance := Vector2(group.slots[index]["local"]).distance_squared_to(old_local)
+			if distance < best_distance:
+				best_distance = distance
+				best_index = index
+		if best_index >= 0:
+			remapped_assignments[unit_id] = best_index
+	group.assign_units(members, remapped_assignments)
 	var center := Vector2.ZERO
 	for unit in members:
 		center += unit["pos"]
@@ -1352,15 +1384,20 @@ func _update_group_lifecycle(group, members: Array) -> void:
 	var captain_present := false
 	for unit in members:
 		if unit.get("service_role") == "captain": captain_present = true
-		var task := String(unit.get("task", ""))
-		var slot_mode := "released" if task == "attack" else "soft"
-		if unit.get("formation_slot_mode") != slot_mode:
-			simulation_world.set_entity_field(unit, "formation_slot_mode", slot_mode)
-		if task == "idle" and unit.get("diagnostic_reason") in ["no_path", "no_group_route"]:
+		if String(unit.get("task", "")) == "idle" and unit.get("diagnostic_reason") in ["no_path", "no_group_route"]:
 			stranded.append(unit)
 	if not stranded.is_empty():
 		simulation_world.movement_system.resume_failed_formation_members(group, stranded)
 	var transition: Dictionary = FormationLifecycle.evaluate(group, members, Callable(simulation_world, "find_combat_target"))
+	# Apply per-unit slot modes AFTER evaluate so the freshly computed group
+	# constraint reaches members on the transition tick itself. REFORM holds
+	# slots strictly ("hard"), disabling the shared-motion fast path so members
+	# steer individually back into place instead of translating past their slots.
+	for unit in members:
+		var task := String(unit.get("task", ""))
+		var slot_mode := "released" if task == "attack" else ("hard" if String(group.slot_constraint_mode) == "hard" else "soft")
+		if unit.get("formation_slot_mode") != slot_mode:
+			simulation_world.set_entity_field(unit, "formation_slot_mode", slot_mode)
 	if bool(transition["changed"]):
 		if captain_present and transition["current"] == FormationLifecycle.REGROUP:
 			for unit in members:
@@ -1510,7 +1547,30 @@ func _formation_route_envelope(members: Array, waypoint_sets: Array) -> Dictiona
 		for waypoint in waypoints:
 			minimum = Vector2(minf(minimum.x, waypoint.x), minf(minimum.y, waypoint.y))
 			maximum = Vector2(maxf(maximum.x, waypoint.x), maxf(maximum.y, waypoint.y))
-	var open: bool = simulation_world.navigation_grid.is_world_rect_walkable_for(minimum, maximum, maximum_radius, movement_domain, restriction_id)
+	var open: bool = true
+	# Prove openness per path segment for straight open marches: a long diagonal
+	# move across open terrain stays a valid open envelope even when scattered
+	# obstacles sit inside the bounding box but off every member's actual line.
+	# Routes with intermediate gates/bends keep the conservative whole-box proof,
+	# because rigid translation cannot safely reshape through a turn.
+	var has_intermediate_gates := false
+	for waypoints in waypoint_sets:
+		if waypoints.size() > 1:
+			has_intermediate_gates = true
+			break
+	if has_intermediate_gates:
+		open = simulation_world.navigation_grid.is_world_rect_walkable_for(minimum, maximum, maximum_radius, movement_domain, restriction_id)
+	else:
+		# Straight open march: prove the swept path strip itself, not its bounding
+		# box. A diagonal line's box spans far-off corners; obstacles there must
+		# not reject an otherwise clear march and disable cohesion.
+		for member_index in range(members.size()):
+			var member: Dictionary = members[member_index]
+			var cursor: Vector2 = member.get("pos", Vector2.ZERO)
+			var point: Vector2 = waypoint_sets[member_index][0]
+			if not simulation_world.navigation_grid.is_segment_walkable_for(cursor, point, maximum_radius, movement_domain, restriction_id):
+				open = false
+				break
 	return {
 		"open": open,
 		"minimum": minimum,

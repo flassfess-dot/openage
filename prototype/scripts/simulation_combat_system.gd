@@ -110,15 +110,21 @@ func assign_command_attack(selected: Array, target_id: int, policy: Dictionary =
 			world.healing_system.cancel(unit, "new_order")
 		var autonomous := bool(policy.get("autonomous", false))
 		var previous_task := String(unit.get("task", "idle"))
-		if autonomous and previous_task != "attack" and previous_task in ["move", "attack_move"]:
+		if autonomous and previous_task != "attack" and previous_task in ["move", "attack_move", "gather"]:
 			world.notify_entity_changed(unit)
 			unit["combat_resume"] = {
 				"task": previous_task,
 				"destination": unit.get("destination", unit.get("pos", Vector2.ZERO)),
 			}
+			if previous_task == "gather":
+				# Capture the work state before the command clears it below.
+				unit["combat_resume"]["resource_id"] = int(unit.get("resource_id", -1))
+				unit["combat_resume"]["gather_stage"] = String(unit.get("gather_stage", ""))
+				unit["combat_resume"]["target_building_id"] = int(unit.get("target_building_id", -1))
 		elif not autonomous:
 			world.set_entity_field(unit, "combat_resume", {})
 			world.set_entity_field(unit, "combat_pursuit", not huntable and not static_attacker)
+		world.set_entity_field(unit, "combat_unseen_ticks", 0)
 		world.release_resource_approach_slot(unit)
 		world.release_building_approach_slot(unit)
 		world.set_entity_field(unit, "gather_stage", "none")
@@ -239,8 +245,10 @@ func finish_combat(unit: Dictionary, reason: String = "target_unavailable") -> v
 	world.set_entity_field(unit, "combat_slot_index", -1)
 	world.set_entity_field(unit, "combat_slot_count", 0)
 	world.set_entity_field(unit, "combat_destination", null)
+	compact_attackers_of(completed_target_id)
 	world.set_entity_field(unit, "attack_autonomous", false)
 	world.set_entity_field(unit, "combat_resume", {})
+	world.set_entity_field(unit, "combat_unseen_ticks", 0)
 	if world.entity_is_static(unit):
 		world.set_entity_field(unit, "task", "idle")
 		EntityComponents.sync_dynamic(unit)
@@ -256,13 +264,46 @@ func finish_combat(unit: Dictionary, reason: String = "target_unavailable") -> v
 		world.set_entity_field(unit, "task", "idle")
 		world.stop_unit_motion(unit)
 		return
+	if String(resume.get("task", "")) == "gather":
+		# Interrupted work resumes through the authoritative gather command: it
+		# re-applies the worker role, approach slot and carried-resource logic.
+		var resume_resource_id := int(resume.get("resource_id", -1))
+		var resume_resource: Variant = world.find_resource(resume_resource_id)
+		if String(resume.get("gather_stage", "")) == "returning" and float(unit.get("carried_amount", 0.0)) > 0.0:
+			if world.assign_command_return_resources([unit], int(resume.get("target_building_id", -1))):
+				return
+		if resume_resource != null and int(resume_resource.get("amount", 0)) > 0:
+			world.assign_command_gather([unit], resume_resource_id)
+			return
+		# The resource is depleted or gone; fall through to idle.
 	var formation_home: Variant = unit.get("formation_home")
 	if formation_home is Vector2 and int(unit.get("formation_group_id", -1)) >= 0:
 		var resume_task := String(resume.get("task", "move"))
 		world.set_entity_field(unit, "task", resume_task if resume_task in ["move", "attack_move"] else "move")
 		world.set_entity_field(unit, "formation_slot_mode", "soft")
 		world.begin_entity_order(unit, unit["task"], -1, formation_home, false)
-		if not world.assign_unit_destination(unit, formation_home):
+		# Return through the group's corridor when it compresses: a direct
+		# beeline would push the survivor through gates the march reserved.
+		# Only the corridor ahead of the survivor is used, never the marched
+		# prefix behind it.
+		var group: Variant = world.formation_groups_view.get(int(unit.get("formation_group_id", -1)))
+		var assigned := false
+		var corridor: Array[Vector2] = []
+		if group != null and not group.route.is_empty() and bool(group.has_compression):
+			var best_index := 0
+			var best_distance := INF
+			for index in range(group.route.size()):
+				var distance := Vector2(unit["pos"]).distance_squared_to(Vector2(group.route[index]))
+				if distance < best_distance:
+					best_distance = distance
+					best_index = index
+			for index in range(best_index, group.route.size()):
+				corridor.append(Vector2(group.route[index]))
+		if not corridor.is_empty():
+			assigned = world.assign_unit_waypoints(unit, corridor, formation_home)
+		else:
+			assigned = world.assign_unit_destination(unit, formation_home)
+		if not assigned:
 			world.restore_formation_facing(unit)
 	elif String(resume.get("task", "")) in ["move", "attack_move"] and resume.get("destination") is Vector2:
 		var resume_task := String(resume["task"])
@@ -285,6 +326,24 @@ func release_finished_combat_reservations() -> void:
 		var target = world.find_combat_target(int(unit.get("target_id", -1)))
 		if target == null or float(target.get("hp", 0.0)) <= 0.0:
 			world.release_unit_destination(unit)
+
+
+func compact_attackers_of(target_id: int) -> void:
+	# A freed contact must not leave a hole: the next ring waits out of melee
+	# reach forever while the front rank lives. Reassign the surviving mobile
+	# attackers of this target in stable id order (melee rings, ranged line).
+	if target_id < 0:
+		return
+	var target: Variant = world.find_combat_target(target_id)
+	if target == null:
+		return
+	var attackers: Array = []
+	for unit in world.unit_activity_registry.ordered_units():
+		if String(unit.get("task", "")) == "attack" and int(unit.get("target_id", -1)) == target_id and float(unit.get("hp", 0.0)) > 0.0 and not world.entity_is_static(unit):
+			attackers.append(unit)
+	if attackers.size() < 2:
+		return
+	FormationCombat.assign_slots(attackers, target)
 
 
 func advance_projectiles(context: Dictionary) -> void:
@@ -376,6 +435,19 @@ func _advance_ground_attack_order(unit: Dictionary, delta: float, result: Dictio
 			result["animation_state"] = AnimationController.ATTACK_RECOVER
 
 
+func _autonomous_target_visible(unit: Dictionary, enemy: Dictionary) -> bool:
+	# The per-tick order pass owns the fog grace counter; awareness validation
+	# (script and native) only reads it. A briefly fogged target stays engaged
+	# instead of triggering an immediate reacquire on visibility flicker.
+	if world.is_entity_visible_to(int(unit.get("team", 0)), enemy):
+		if int(unit.get("combat_unseen_ticks", 0)) != 0:
+			world.set_entity_field(unit, "combat_unseen_ticks", 0)
+		return true
+	var unseen := int(unit.get("combat_unseen_ticks", 0)) + 1
+	world.set_entity_field(unit, "combat_unseen_ticks", unseen)
+	return unseen <= CombatRules.VISIBILITY_GRACE_TICKS
+
+
 func _advance_target_attack_order(unit: Dictionary, delta: float, result: Dictionary) -> void:
 	var simulation_world = world
 	var enemy = simulation_world.find_combat_target(int(unit.get("target_id", -1)))
@@ -383,7 +455,7 @@ func _advance_target_attack_order(unit: Dictionary, delta: float, result: Dictio
 		simulation_world.finish_combat(unit)
 	elif simulation_world.are_teams_allied(int(unit.get("team", 0)), int(enemy.get("team", 0))):
 		simulation_world.finish_combat(unit, "target_became_allied")
-	elif bool(unit.get("attack_autonomous", false)) and not simulation_world.is_entity_visible_to(int(unit.get("team", 0)), enemy):
+	elif bool(unit.get("attack_autonomous", false)) and not _autonomous_target_visible(unit, enemy):
 		simulation_world.finish_combat(unit, "target_lost")
 	elif not bool(unit.get("combat_pursuit", false)) and String(unit.get("stance", "passive")) == "stand_ground" and not CombatRules.is_in_range(unit, enemy):
 		simulation_world.finish_combat(unit, "stand_ground_range")

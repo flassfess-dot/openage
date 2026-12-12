@@ -12,6 +12,9 @@
 
 namespace godot {
 namespace {
+// Mirrors CombatRules.VISIBILITY_GRACE_TICKS / TARGET_MEMORY_TICKS.
+constexpr int64_t VISIBILITY_GRACE_TICKS = 12;
+constexpr int64_t TARGET_MEMORY_TICKS = 60;
 bool canonical(Object *object, const char *path) {
     if (!object) return false;
     const Variant value = object->call("get_script");
@@ -168,7 +171,7 @@ class AwarenessPass {
     const RoRReadModelKernel *kernel;
     Object *world, *state, *fog = nullptr;
     Dictionary units, buildings, attackers, membership, metadata, classes, sources;
-    Dictionary assigned_targets, retaliation, lanes_by_id, index, buckets;
+    Dictionary assigned_targets, retaliation, lanes_by_id, index, buckets, memory;
     Dictionary relations, alliances, candidate_cache;
     CombatSectorOccupancy occupancy;
     int64_t candidate_sectors_skipped = 0, assistance_sectors_skipped = 0;
@@ -187,6 +190,7 @@ class AwarenessPass {
         attackers = state->get("attackers_by_id"); membership = state->get("target_membership");
         metadata = state->get("metadata_by_id"); classes = state->get("classification_by_id"); sources = state->get("classification_sources");
         assigned_targets = state->get("assigned_targets"); retaliation = state->get("retaliation_buckets");
+        memory = state->get("target_memory");
         lanes_by_id = state->get("lane_by_id"); lanes = state->get("wake_lanes");
         index = state->get("cached_candidate_index"); buckets = index.get(ROR_FIELD("buckets"), Dictionary());
         order_dirty = state->get("roster_order_dirty");
@@ -227,6 +231,7 @@ class AwarenessPass {
     }
     void remove(int64_t id, bool retain = false) {
         classes.erase(id); sources.erase(id);
+        memory.erase(id);
         if (membership.has(id)) {
             const Array old = membership[id];
             Dictionary bucket = buckets[old[0]];
@@ -253,12 +258,12 @@ class AwarenessPass {
         for (int64_t n = 0; n < old_lanes.size(); ++n) { Dictionary lane = lanes[int64_t(old_lanes[n])]; lane.erase(id); }
         lanes_by_id.erase(id);
     }
-    void update(const Dictionary &row) {
+    void update(const Dictionary &row, int64_t tick, const Array &previous_class) {
         ++changed;
         const int64_t id = row[ROR_FIELD("id")], team = row.get(ROR_FIELD("team"), 0);
         const Vector2i position = cell(row.get(ROR_FIELD("pos"), Vector2()));
         classes[id] = classification(row); sources[id] = row;
-        if (double(row.get(ROR_FIELD("hp"), 0.0)) <= 0.0) { attackers.erase(id); order_dirty = true; return; }
+        if (double(row.get(ROR_FIELD("hp"), 0.0)) <= 0.0) { attackers.erase(id); memory.erase(id); order_dirty = true; return; }
         if (!tags(row).has(ROR_FIELD("noncombat_target"))) {
             if (!buckets.has(position)) buckets[position] = Dictionary();
             Dictionary bucket = buckets[position];
@@ -281,7 +286,17 @@ class AwarenessPass {
         Dictionary entry; entry[ROR_FIELD("assigned")] = assigned; entry[ROR_FIELD("retaliation")] = retaliating; entry[ROR_FIELD("cell")] = position; entry[ROR_FIELD("row")] = row;
         metadata[id] = entry;
         const String stance = stance_of(row);
-        if (stance == ROR_TEXT("passive") || (task != ROR_TEXT("idle") && task != ROR_TEXT("attack_move") && task != ROR_TEXT("attack")) || (task == ROR_TEXT("attack") && !bool(row.get(ROR_FIELD("attack_autonomous"), false)))) return;
+        // An autonomous attack that ended leaves a memory of its unfinished target.
+        if (previous_class.size() == 12 && String(previous_class[4]) == ROR_TEXT("attack") && bool(previous_class[9]) && task != ROR_TEXT("attack")) {
+            const int64_t remembered = previous_class[5];
+            if (remembered >= 0) {
+                Dictionary entry; entry[ROR_FIELD("target_id")] = remembered; entry[ROR_FIELD("until_tick")] = tick + TARGET_MEMORY_TICKS;
+                memory[id] = entry;
+            }
+        }
+        if (stance == ROR_TEXT("passive") || (task != ROR_TEXT("idle") && task != ROR_TEXT("attack_move") && task != ROR_TEXT("attack") && task != ROR_TEXT("move") && task != ROR_TEXT("gather")) || (task == ROR_TEXT("attack") && !bool(row.get(ROR_FIELD("attack_autonomous"), false)))) return;
+        // Moving/working units react only to their own attacker, never freely.
+        if ((task == ROR_TEXT("move") || task == ROR_TEXT("gather")) && int64_t(row.get(ROR_FIELD("retaliation_target_id"), -1)) < 0) return;
         Array active_lanes;
         for (int64_t phase = 0; phase < 4; ++phase) if (due(row, phase, stance)) {
             Dictionary lane = lanes[phase]; lane[id] = row; active_lanes.append(phase);
@@ -294,8 +309,8 @@ class AwarenessPass {
             Dictionary fresh; fresh[ROR_FIELD("buckets")] = Dictionary(); fresh[ROR_FIELD("maximum_radius")] = 0.0;
             state->set("cached_candidate_index", fresh); bind();
             const Array unit_rows = world->call("get_units"), building_rows = world->call("get_buildings");
-            for (int64_t n = 0; n < unit_rows.size(); ++n) update(unit_rows[n]);
-            for (int64_t n = 0; n < building_rows.size(); ++n) update(building_rows[n]);
+            for (int64_t n = 0; n < unit_rows.size(); ++n) update(unit_rows[n], tick, Array());
+            for (int64_t n = 0; n < building_rows.size(); ++n) update(building_rows[n], tick, Array());
         } else {
             const Array ids = delta[ROR_FIELD("ids")]; const Dictionary masks = delta[ROR_FIELD("masks")];
             for (int64_t n = 0; n < ids.size(); ++n) {
@@ -329,7 +344,7 @@ class AwarenessPass {
                             if (kernel->matches_combat_classification(row, previous)) continue;
                         }
                     }
-                    remove(id, true); update(row);
+                    remove(id, true); update(row, tick, previous);
                 } else remove(id);
             }
         }
@@ -361,13 +376,39 @@ class AwarenessPass {
             const String disposition = relation(team, other);
             if (disposition != ROR_TEXT("enemy") && (disposition != ROR_TEXT("neutral") || (!static_entity(target) && !military(target)))) return false;
         }
-        if (!visible(team, target)) return false;
+        if (!visible(team, target)) {
+            // The per-tick combat order pass owns combat_unseen_ticks; a briefly
+            // fogged target stays engaged during the grace window.
+            if (!bool(row.get(ROR_FIELD("attack_autonomous"), false)) || int64_t(row.get(ROR_FIELD("combat_unseen_ticks"), 0)) > VISIBILITY_GRACE_TICKS) return false;
+        }
         if (!bool(row.get(ROR_FIELD("combat_pursuit"), false)) && String(row.get(ROR_FIELD("stance"), ROR_TEXT("passive"))) == ROR_TEXT("stand_ground") && !in_range(row, target)) return false;
         if (bool(row.get(ROR_FIELD("attack_autonomous"), false))) {
             const Vector2 origin = row.get(ROR_FIELD("combat_leash_origin"), row.get(ROR_FIELD("pos"), Vector2()));
             if (origin.distance_to(Vector2(target.get(ROR_FIELD("pos"), Vector2()))) > double(row.get(ROR_FIELD("chase_range"), 0.0)) + 0.0001) return false;
         }
         return true;
+    }
+    int64_t memory_target(const Dictionary &row, int64_t tick, double radius) {
+        // Prefer the unfinished target of a recently ended autonomous attack
+        // while it is still a legal choice; mirrors the script reference.
+        const int64_t id = row.get(ROR_FIELD("id"), -1);
+        const Dictionary entry = memory.get(id, Dictionary());
+        if (entry.is_empty()) return -1;
+        if (tick > int64_t(entry.get(ROR_FIELD("until_tick"), -1))) { memory.erase(id); return -1; }
+        const int64_t target_id = entry.get(ROR_FIELD("target_id"), -1);
+        const Variant target_value = world->call("find_combat_target", target_id);
+        if (target_value.get_type() != Variant::DICTIONARY) { memory.erase(id); return -1; }
+        const Dictionary target = target_value;
+        if (double(target.get(ROR_FIELD("hp"), 0.0)) <= 0.0) { memory.erase(id); return -1; }
+        const int64_t team = row.get(ROR_FIELD("team"), 0);
+        if (allied(team, target.get(ROR_FIELD("team"), 0))) return -1;
+        if (!visible(team, target)) return -1;
+        const Vector2 position = row.get(ROR_FIELD("pos"), Vector2()), target_position = target.get(ROR_FIELD("pos"), Vector2());
+        const double combined = radius + double(row.get(ROR_FIELD("footprint_radius"), 0.0)) + double(target.get(ROR_FIELD("footprint_radius"), 0.0));
+        if (position.distance_squared_to(target_position) > combined * combined + 0.000001) return -1;
+        const double chase = double(row.get(ROR_FIELD("chase_range"), 0.0)) + 0.0001;
+        if (position.distance_squared_to(target_position) > chase * chase) return -1;
+        return target_id;
     }
     int64_t assistance_target(const Dictionary &row) {
         ++assistance;
@@ -481,7 +522,8 @@ public:
         for (int64_t n = 0; n < rows.size(); ++n) {
             const Dictionary row = rows[n];
             const String task = row.get(ROR_FIELD("task"), ROR_TEXT("idle"));
-            if (task != ROR_TEXT("idle") && task != ROR_TEXT("attack_move") && !(task == ROR_TEXT("attack") && bool(row.get(ROR_FIELD("attack_autonomous"), false)))) continue;
+            const bool retaliating = int64_t(row.get(ROR_FIELD("retaliation_target_id"), -1)) >= 0;
+            if (task != ROR_TEXT("idle") && task != ROR_TEXT("attack_move") && !(task == ROR_TEXT("attack") && bool(row.get(ROR_FIELD("attack_autonomous"), false))) && !((task == ROR_TEXT("move") || task == ROR_TEXT("gather")) && retaliating)) continue;
             const String stance = stance_of(row);
             if (stance == ROR_TEXT("passive")) continue;
             const Dictionary parts = row.get(ROR_FIELD("components"), Dictionary()), order = parts.get(ROR_FIELD("order"), Dictionary());
@@ -491,11 +533,17 @@ public:
             ++acquisitions;
             const double radius = query_range(row, stance);
             int64_t allowed = -1;
-            if (stance == ROR_TEXT("defensive")) {
+            if (task == ROR_TEXT("move") || task == ROR_TEXT("gather")) {
+                // Classic order semantics: only the attacker that hit this unit
+                // interrupts a move/work order; no free acquisition.
+                allowed = row.get(ROR_FIELD("retaliation_target_id"), -1);
+                if (allowed < 0) continue;
+            } else if (stance == ROR_TEXT("defensive")) {
                 allowed = row.get(ROR_FIELD("retaliation_target_id"), -1);
                 if (allowed < 0 && !retaliation.is_empty()) allowed = assistance_target(row);
                 if (allowed < 0) continue;
             }
+            if (allowed < 0) allowed = memory_target(row, tick, radius);
             const Array nearby = candidates(row, radius + double(row.get(ROR_FIELD("footprint_radius"), 0.0)));
             if (!nearby.is_empty()) pending.push_back({row[ROR_FIELD("id")], row, stance, radius, allowed, nearby});
         }
@@ -507,6 +555,7 @@ public:
         for (const Acquisition &query : pending) {
             const Dictionary &row = query.row;
             const String &stance = query.stance;
+            const String task = row.get(ROR_FIELD("task"), ROR_TEXT("idle"));
             const double radius = query.radius;
             const int64_t allowed = query.allowed;
             const Array &nearby = query.nearby;
@@ -520,7 +569,7 @@ public:
             const Dictionary target = best;
             const int64_t target_id = target[ROR_FIELD("id")];
             Dictionary policy;
-            policy[ROR_FIELD("autonomous")] = true; policy[ROR_FIELD("trigger")] = stance == ROR_TEXT("defensive") ? ROR_TEXT("retaliation") : ROR_TEXT("stance");
+            policy[ROR_FIELD("autonomous")] = true; policy[ROR_FIELD("trigger")] = (stance == ROR_TEXT("defensive") || task == ROR_TEXT("move") || task == ROR_TEXT("gather")) ? ROR_TEXT("retaliation") : ROR_TEXT("stance");
             const Vector2 origin = bool(row.get(ROR_FIELD("attack_autonomous"), false)) ? Vector2(row.get(ROR_FIELD("combat_leash_origin"), row.get(ROR_FIELD("pos"), Vector2()))) : Vector2(row.get(ROR_FIELD("pos"), Vector2()));
             policy[ROR_FIELD("leash_origin")] = origin;
             policy[ROR_FIELD("chase_range")] = double(row.get(ROR_FIELD("chase_range"), radius));

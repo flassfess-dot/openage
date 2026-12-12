@@ -16,7 +16,6 @@ const MAX_MOVEMENT_JOBS := 4
 const PathBatchTask := preload("res://scripts/path_batch_task.gd")
 const PerformanceProbe := preload("res://scripts/performance_probe.gd")
 const NavigationTaskData := preload("res://scripts/navigation_task_data.gd")
-const NavigationPreparationTask := preload("res://scripts/navigation_preparation_task.gd")
 
 const MobileCollision := preload("res://scripts/mobile_collision.gd")
 
@@ -291,7 +290,7 @@ func _batch_may_evict_required_geometry(route_snapshot: Dictionary) -> bool:
 	# edit, so preserve sequential order whenever the batch might evict a key it
 	# needs. Otherwise worker subsets cannot fill, and ordered delta merges retain
 	# the same first-insertion order, including repeated keys across chunks.
-	for category in ["world", "smooth"]:
+	for category in ["world", "cells", "smooth"]:
 		var required: Dictionary = route_snapshot["required_keys"][category]
 		var bucket := _geometry_bucket(category)
 		var possible_insertions := 0
@@ -307,40 +306,6 @@ func _batch_may_evict_required_geometry(route_snapshot: Dictionary) -> bool:
 			possible_evictions -= 1
 	return false
 
-
-func prepare_threaded_navigation(units: Array, coordinator) -> void:
-	if grid == null or not coordinator.is_enabled("navigation_prepare"):
-		prepare_native_kernels_for_units(units)
-		return
-	var configurations: Dictionary = {}
-	for unit in units:
-		var domain := String(unit.get("movement_domain", "land"))
-		var restriction := int(unit.get("terrain_restriction", -1))
-		configurations["%s:%d" % [domain, restriction]] = [domain, restriction]
-	var keys: Array = configurations.keys()
-	keys.sort()
-	if keys.is_empty():
-		return
-	var topology := detached_task_topology()
-	var inputs: Array = []
-	for key in keys:
-		inputs.append({"grid": topology, "domain": configurations[key][0], "restriction": configurations[key][1]})
-	var outputs: Array = coordinator.run_ordered("navigation_prepare", inputs, NavigationPreparationTask.run, -1, true)
-	# Publication is atomic with respect to the owner: no active simulation
-	# consumer runs until the whole collection has been checked.
-	for output in outputs:
-		if int(output["revision"]) != grid.revision or int(output["surface_revision"]) != grid.surface_revision:
-			prepare_native_kernels_for_units(units)
-			return
-	for output in outputs:
-		grid.surface_component_cache[output["key"]] = output["components"]
-		if uses_native_kernel():
-			var kernel = ClassDB.instantiate("RoRPathKernel")
-			kernel.configure(grid.size.x, grid.size.y, grid.revision, output["mask"])
-			for component in output.get("native_components", []):
-				kernel.install_connectivity(component["labels"], float(component["radius"]))
-			native_kernels[output["key"]] = kernel
-			configure_native_route_cache(kernel)
 
 func prepare_native_kernels_for_units(units: Array) -> void:
 	if not uses_native_kernel():
@@ -531,7 +496,7 @@ func _prepare_native_movement_batch(units: Array, delta: float, coordinator, exc
 		var key: int = kernel.get_instance_id()
 		if not groups.has(key):
 			groups[key] = {"kernel": kernel, "requests": []}
-		groups[key]["requests"].append({"id": unit_id, "target": unit["target"], "speed": unit["speed"], "scale": unit["cohesion_speed_scale"], "delta": delta, "revision": kernel.get_revision()})
+		groups[key]["requests"].append({"id": unit_id, "pos": unit["pos"], "target": unit["target"], "speed": unit["speed"], "scale": unit["cohesion_speed_scale"], "delta": delta, "revision": kernel.get_revision()})
 	var candidate_count := 0
 	if performance_probe != null: performance_probe.increment("movement.batch_combined_skipped", skipped_combined)
 	for group in groups.values():
@@ -592,7 +557,7 @@ func calculate_native_movement(unit: Dictionary, target: Vector2, delta: float) 
 	if not batch.is_empty():
 		var request: Dictionary = batch["request"]
 		var current_kernel = native_shared_movement_kernel if native_shared_movement_kernel != null else native_movement_kernels_by_unit_id.get(int(unit["id"]))
-		if current_kernel != null and int(request["revision"]) == int(current_kernel.get_revision()) and request["target"] == target and float(request["speed"]) == float(unit["speed"]) and float(request["scale"]) == float(unit["cohesion_speed_scale"]) and float(request["delta"]) == delta:
+		if current_kernel != null and int(request["revision"]) == int(current_kernel.get_revision()) and request["pos"] == unit["pos"] and request["target"] == target and float(request["speed"]) == float(unit["speed"]) and float(request["scale"]) == float(unit["cohesion_speed_scale"]) and float(request["delta"]) == delta:
 			return batch["result"]
 	var kernel = native_shared_movement_kernel
 	if kernel == null:
@@ -810,8 +775,13 @@ func _swept_world_route(origin: Vector2, destination: Vector2, start: Vector2i, 
 	var cells: Array[Vector2i] = find_cell_path(start, goal, domain, restriction, radius)
 	var candidates: Array[Vector2] = []
 	if cells.is_empty(): return candidates
+	var origin_blocked := not is_position_walkable(origin, radius, domain, restriction)
 	var start_center := Vector2(start) + Vector2(0.5, 0.5)
-	if not origin.is_equal_approx(start_center): candidates.append(start_center)
+	# A blocked origin escapes to the first legal candidate. When the start cell
+	# itself is occupied (a building raised over the unit), its centre is not a
+	# legal escape point; the route leaves through the next cell instead.
+	if not origin.is_equal_approx(start_center) and (not origin_blocked or is_position_walkable(start_center, radius, domain, restriction)):
+		candidates.append(start_center)
 	for index in range(1, cells.size()): candidates.append(Vector2(cells[index]) + Vector2(0.5, 0.5))
 	if candidates.is_empty() or not candidates.back().is_equal_approx(destination): candidates.append(destination)
 	var result: Array[Vector2] = []
@@ -823,9 +793,13 @@ func _swept_world_route(origin: Vector2, destination: Vector2, start: Vector2i, 
 			return result
 	var cursor := origin
 	var first := 0
-	if not is_position_walkable(origin, radius, domain, restriction) and candidates[0].is_equal_approx(start_center):
-		result.append(start_center)
-		cursor = start_center
+	if origin_blocked:
+		# Mirror _world_route_is_clear: the first leg from an overlapped origin
+		# is an escape hop. Its endpoint must itself be legal; later legs keep
+		# the complete swept-footprint requirement.
+		if candidates.is_empty() or not is_position_walkable(candidates[0], radius, domain, restriction): return []
+		result.append(candidates[0])
+		cursor = candidates[0]
 		first = 1
 	while first < candidates.size():
 		var selected := -1
@@ -861,6 +835,20 @@ func _sync_route_revision() -> void:
 		return
 	var revision_started := Time.get_ticks_usec() if performance_probe != null else 0
 	var changed: Variant = grid.changed_cells_since(route_cache_revision) if route_cache_revision >= 0 and grid.has_method("changed_cells_since") else null
+	# Localized edits invalidate only intersecting routes. A union rect rejects
+	# the overwhelming majority of records in O(1) before the per-cell scan.
+	var changed_rect := Rect2i()
+	var changed_blocks: Dictionary = {}
+	if changed != null:
+		var first := true
+		for cell_value in changed:
+			var cell: Vector2i = cell_value
+			if first:
+				changed_rect = Rect2i(cell, Vector2i.ONE)
+				first = false
+			else:
+				changed_rect = changed_rect.expand(cell)
+			changed_blocks[Vector2i(cell.x >> 2, cell.y >> 2)] = true
 	for name in ["world", "cells", "smooth"]:
 		var bucket := _geometry_bucket(name)
 		var metadata: Dictionary = geometry_metadata[name]
@@ -869,10 +857,22 @@ func _sync_route_revision() -> void:
 			var invalid: bool = changed == null or record.is_empty() or bool(record.get("empty", true)) or bool(record.get("global", false))
 			if not invalid:
 				var bounds: Rect2i = record["bounds"]
-				for cell in changed:
-					if bounds.has_point(cell):
-						invalid = true
-						break
+				if not bounds.intersects(changed_rect):
+					continue
+				var block_minimum := Vector2i(bounds.position.x >> 2, bounds.position.y >> 2)
+				var block_maximum := Vector2i((bounds.position.x + bounds.size.x) >> 2, (bounds.position.y + bounds.size.y) >> 2)
+				var block_hit := false
+				for by in range(block_minimum.y, block_maximum.y + 1):
+					for bx in range(block_minimum.x, block_maximum.x + 1):
+						if changed_blocks.has(Vector2i(bx, by)):
+							block_hit = true
+							break
+					if block_hit: break
+				if block_hit:
+					for cell in changed:
+						if bounds.has_point(cell):
+							invalid = true
+							break
 			if invalid:
 				bucket.erase(key)
 				metadata.erase(key)
@@ -920,7 +920,7 @@ func _record_geometry(name: String, key: String, path: Array, start: Vector2i, g
 	var minimum := Vector2i(mini(start.x, goal.x), mini(start.y, goal.y))
 	var maximum := Vector2i(maxi(start.x, goal.x), maxi(start.y, goal.y))
 	for point in path:
-		var cell := Vector2i(point)
+		var cell := Vector2i(floori(point.x), floori(point.y))
 		minimum = Vector2i(mini(minimum.x, cell.x), mini(minimum.y, cell.y))
 		maximum = Vector2i(maxi(maximum.x, cell.x), maxi(maximum.y, cell.y))
 	var margin := Vector2i.ONE * (ceili(radius) + 1)
@@ -932,7 +932,10 @@ func _cell_key(start: Vector2i, goal: Vector2i, domain: String, restriction: int
 
 
 func _world_key(start: Vector2, goal: Vector2, domain: String, restriction: int, radius: float) -> String:
-	return "%s:%d:%.8f:%d:%d:%d:%d:%.4f:%.4f:%.4f:%.4f" % [domain, restriction, radius, floori(start.x), floori(start.y), floori(goal.x), floori(goal.y), start.x, start.y, goal.x, goal.y]
+	# World coordinates are float32 (Vector2); nine decimals separate every
+	# distinct float32 value at map scale, so goals closer than 1e-4 no longer
+	# share a route built for a different exact endpoint.
+	return "%s:%d:%.8f:%d:%d:%d:%d:%.9f:%.9f:%.9f:%.9f" % [domain, restriction, radius, floori(start.x), floori(start.y), floori(goal.x), floori(goal.y), start.x, start.y, goal.x, goal.y]
 
 
 func find_cell_path(start: Vector2i, goal: Vector2i, movement_domain: String = "land", restriction_id: int = -1, clearance_radius: float = 0.0) -> Array[Vector2i]:
@@ -995,7 +998,12 @@ func component_sizes_at(cells: Array[Vector2i], domain: String, restriction: int
 		labels = _native_kernel_for(domain, restriction).connectivity_labels(radius)
 	else:
 		labels = fallback_components["%s:%d:%.8f" % [domain, restriction, radius]]
-	for label in sizes: sizes[label] = labels.count(label)
+	# One counting pass over the map instead of labels.count() per distinct label.
+	var counts: Dictionary = {}
+	for label_value in labels:
+		var label := int(label_value)
+		if label >= 0 and sizes.has(label): counts[label] = int(counts.get(label, 0)) + 1
+	for label in sizes: sizes[label] = int(counts.get(label, 0))
 	var result := {}
 	for cell in cells: result[cell] = int(sizes.get(labels_by_cell[cell], 0))
 	return result
@@ -1194,18 +1202,35 @@ func patch_native_masks(changed_cells: Array[Vector2i]) -> void:
 		return
 	for key in native_kernels:
 		var kernel = native_kernels[key]
-		if not bool(kernel.is_configured()) or int(kernel.get_revision()) != grid.revision - 1:
+		var kernel_revision := int(kernel.get_revision())
+		if not bool(kernel.is_configured()) or kernel_revision >= grid.revision:
 			continue
+		var patch_cells: Array[Vector2i] = changed_cells
+		if kernel_revision != grid.revision - 1:
+			# Several revisions passed since this kernel's last sync. Merge the
+			# journal delta when it still covers the gap; otherwise leave the
+			# kernel to the regular rebuild path in _native_kernel_for.
+			var missed: Variant = grid.changed_cells_since(kernel_revision)
+			if missed == null:
+				continue
+			var merged: Dictionary = {}
+			for cell_value in missed:
+				merged[Vector2i(cell_value)] = true
+			for cell_value in changed_cells:
+				merged[Vector2i(cell_value)] = true
+			patch_cells = []
+			for cell_value in merged.keys():
+				patch_cells.append(Vector2i(cell_value))
 		var configuration := String(key).split(":")
 		var domain := String(configuration[0])
 		var restriction := int(configuration[1])
 		var started := Time.get_ticks_usec() if performance_probe != null else 0
 		var indices := PackedInt32Array()
 		var values := PackedByteArray()
-		indices.resize(changed_cells.size())
-		values.resize(changed_cells.size())
-		for index in range(changed_cells.size()):
-			var cell: Vector2i = changed_cells[index]
+		indices.resize(patch_cells.size())
+		values.resize(patch_cells.size())
+		for index in range(patch_cells.size()):
+			var cell: Vector2i = patch_cells[index]
 			indices[index] = cell.y * grid.size.x + cell.x
 			values[index] = 1 if grid.is_walkable_for(cell, domain, restriction) else 0
 		if bool(kernel.update_walkable(grid.revision, indices, values)) and performance_probe != null:

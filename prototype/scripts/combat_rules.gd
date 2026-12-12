@@ -1,6 +1,11 @@
 class_name RoRCombatRules
 
 const MELEE_CONTACT_MARGIN: float = 0.08
+# Autonomous attackers keep a briefly fogged target (classic pursuit memory)
+# instead of dropping it the instant visibility flickers. 12 ticks = 0.6 s.
+const VISIBILITY_GRACE_TICKS: int = 12
+# A free unit prefers its unfinished target for this long after combat ends.
+const TARGET_MEMORY_TICKS: int = 60
 
 
 static func damage_for_attack(attack: Dictionary, armors: Array, multiplier: float = 1.0, base_armor: float = 0.0) -> float:

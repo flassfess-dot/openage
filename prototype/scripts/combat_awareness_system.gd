@@ -3,6 +3,7 @@ extends RefCounted
 
 const Commands := preload("res://scripts/commands.gd")
 const PerceptionService := preload("res://scripts/perception_service.gd")
+const CombatRules := preload("res://scripts/combat_rules.gd")
 
 var perception := PerceptionService.new()
 var native_awareness_enabled := OS.get_environment("ROR_DIAGNOSTIC_COMBAT_AWARENESS") != "0"
@@ -34,6 +35,9 @@ var classification_by_id: Dictionary = {}
 var classification_sources: Dictionary = {}
 var classification_kernel: Variant = ClassDB.instantiate("RoRReadModelKernel") if ClassDB.class_exists("RoRReadModelKernel") else null
 var assigned_targets: Dictionary = {}
+# Unfinished autonomous targets: unit_id -> {target_id, until_tick}. Recorded on
+# the attack->order task transition, preferred while the unit is free again.
+var target_memory: Dictionary = {}
 var retaliation_buckets: Dictionary = {}
 var wake_lanes: Array = [{}, {}, {}, {}]
 var lane_by_id: Dictionary = {}
@@ -56,6 +60,7 @@ func reset() -> void:
 	classification_by_id.clear()
 	classification_sources.clear()
 	assigned_targets.clear()
+	target_memory.clear()
 	retaliation_buckets.clear()
 	wake_lanes = [{}, {}, {}, {}]
 	lane_by_id.clear()
@@ -116,7 +121,8 @@ func _collect_commands_reference(world, tick: int) -> Array:
 	for unit_value in units:
 		var unit: Dictionary = unit_value
 		var task := String(unit.get("task", "idle"))
-		if task not in ["idle", "attack_move"] and not (task == "attack" and bool(unit.get("attack_autonomous", false))):
+		var retaliating := int(unit.get("retaliation_target_id", -1)) >= 0
+		if task not in ["idle", "attack_move"] and not (task == "attack" and bool(unit.get("attack_autonomous", false))) and not (task in ["move", "gather"] and retaliating):
 			continue
 		var stance := "aggressive" if bool(unit.get("combat_pursuit", false)) else String(unit.get("stance", "passive"))
 		if stance == "passive":
@@ -171,8 +177,15 @@ func _collect_commands_reference(world, tick: int) -> Array:
 		var unit: Dictionary = unit_value
 		var stance := "aggressive" if bool(unit.get("combat_pursuit", false)) else String(unit.get("stance", "passive"))
 		var query_range := _query_range(unit, stance)
+		var task := String(unit.get("task", "idle"))
 		var allowed_target_id := -1
-		if stance == "defensive":
+		if task in ["move", "gather"]:
+			# Classic order semantics: no free acquisition while moving/working;
+			# only the attacker that hit this unit interrupts the order.
+			allowed_target_id = int(unit.get("retaliation_target_id", -1))
+			if allowed_target_id < 0:
+				continue
+		elif stance == "defensive":
 			var retaliation_target_id := int(unit.get("retaliation_target_id", -1))
 			if retaliation_target_id < 0:
 				stage_started = Time.get_ticks_usec() if probe != null else 0
@@ -184,8 +197,10 @@ func _collect_commands_reference(world, tick: int) -> Array:
 			allowed_target_id = retaliation_target_id
 		elif stance == "stand_ground":
 			pass
-		elif String(unit.get("task", "idle")) not in ["idle", "move", "attack_move", "attack"]:
+		elif task not in ["idle", "move", "attack_move", "attack"]:
 			continue
+		if allowed_target_id < 0:
+			allowed_target_id = _memory_target_id(world, unit, tick, query_range)
 
 		stage_started = Time.get_ticks_usec() if probe != null else 0
 		var nearby_targets: Array = _cached_combat_entities_near(
@@ -208,7 +223,7 @@ func _collect_commands_reference(world, tick: int) -> Array:
 		var target_id := int(target["id"])
 		var policy := {
 			"autonomous": true,
-			"trigger": "retaliation" if stance == "defensive" else "stance",
+			"trigger": "retaliation" if (stance == "defensive" or task in ["move", "gather"]) else "stance",
 			"leash_origin": Vector2(unit.get("combat_leash_origin", unit.get("pos", Vector2.ZERO))) if bool(unit.get("attack_autonomous", false)) else Vector2(unit.get("pos", Vector2.ZERO)),
 			"chase_range": float(unit.get("chase_range", _query_range(unit, stance))),
 		}
@@ -234,8 +249,8 @@ func _refresh_combat_rosters(world, tick: int) -> void:
 	if bool(delta["full"]):
 		reset()
 		cached_candidate_index = {"buckets": {}, "maximum_radius": 0.0}
-		for row in world.get_units(): _update_record(row, world)
-		for row in world.get_buildings(): _update_record(row, world)
+		for row in world.get_units(): _update_record(row, world, tick, [])
+		for row in world.get_buildings(): _update_record(row, world, tick, [])
 	else:
 		var changed_ids: Array = classification_kernel.changed_combat_ids(delta, world.units_by_id, world.buildings_by_id, classification_sources, classification_by_id) if classification_kernel != null and classification_kernel.has_method("changed_combat_ids") else delta["ids"]
 		for id in changed_ids:
@@ -246,8 +261,9 @@ func _refresh_combat_rosters(world, tick: int) -> void:
 				if classification_kernel != null and classification_kernel.has_method("matches_combat_classification") and is_same(classification_sources.get(id), row) and classification_kernel.matches_combat_classification(row, classification_by_id.get(id, [])): continue
 				var classification := _classification(row)
 				if classification_by_id.get(id) == classification and is_same(classification_sources.get(id), row): continue
+				var previous_class: Array = classification_by_id.get(id, [])
 				_remove_record(int(id), true)
-				_update_record(row, world)
+				_update_record(row, world, tick, previous_class)
 			else:
 				_remove_record(int(id))
 	cursor = int(delta["revision"])
@@ -261,6 +277,7 @@ func _refresh_combat_rosters(world, tick: int) -> void:
 func _remove_record(id: int, retain_attacker: bool = false) -> void:
 	classification_by_id.erase(id)
 	classification_sources.erase(id)
+	target_memory.erase(id)
 	if target_membership.has(id):
 		var old: Array = target_membership[id]
 		var bucket: Dictionary = cached_candidate_index["buckets"][old[0]]
@@ -288,7 +305,7 @@ func _classification(row: Dictionary) -> Array:
 	return [float(row.get("hp", 0.0)) > 0.0, _awareness_cell(Vector2(row.get("pos", Vector2.ZERO))), int(row.get("team", 0)), bool(row.get("combat_enabled", false)), String(row.get("task", "idle")), int(row.get("target_id", -1)), int(row.get("retaliation_target_id", -1)), bool(row.get("combat_pursuit", false)), String(row.get("stance", "passive")), bool(row.get("attack_autonomous", false)), row.get("behavior_tags", []).duplicate(), float(row.get("footprint_radius", 0.0))]
 
 
-func _update_record(row: Dictionary, world) -> void:
+func _update_record(row: Dictionary, world, tick: int, previous_class: Array = []) -> void:
 	var id := int(row["id"])
 	classification_by_id[id] = _classification(row)
 	classification_sources[id] = row
@@ -296,6 +313,7 @@ func _update_record(row: Dictionary, world) -> void:
 	var team := int(row.get("team", 0))
 	if float(row.get("hp", 0.0)) <= 0.0:
 		attackers_by_id.erase(id)
+		target_memory.erase(id)
 		roster_order_dirty = true
 		return
 	if not world.entity_has_behavior_tag(row, "noncombat_target"):
@@ -319,7 +337,14 @@ func _update_record(row: Dictionary, world) -> void:
 		retaliation_buckets[cell].append(row)
 	metadata_by_id[id] = {"assigned": assigned, "retaliation": retaliating, "cell": cell, "row": row}
 	var stance := "aggressive" if bool(row.get("combat_pursuit", false)) else String(row.get("stance", "passive"))
-	if stance == "passive" or task not in ["idle", "attack_move", "attack"] or (task == "attack" and not bool(row.get("attack_autonomous", false))): return
+	# An autonomous attack that ended leaves a memory of its unfinished target.
+	if previous_class.size() == 12 and String(previous_class[4]) == "attack" and bool(previous_class[9]) and task != "attack":
+		var remembered_id := int(previous_class[5])
+		if remembered_id >= 0:
+			target_memory[id] = {"target_id": remembered_id, "until_tick": tick + CombatRules.TARGET_MEMORY_TICKS}
+	if stance == "passive" or task not in ["idle", "attack_move", "attack", "move", "gather"] or (task == "attack" and not bool(row.get("attack_autonomous", false))): return
+	# Moving/working units react only to their own attacker, never freely.
+	if task in ["move", "gather"] and int(row.get("retaliation_target_id", -1)) < 0: return
 	var lanes: Array = []
 	for phase in range(4):
 		if _awareness_due(row, phase, stance):
@@ -359,6 +384,37 @@ func _eligible_for_awareness(world, unit: Dictionary) -> bool:
 	return true
 
 
+func _memory_target_id(world, unit: Dictionary, tick: int, query_range: float) -> int:
+	# Prefer the unfinished target of a recently ended autonomous attack while
+	# it is still a legal choice; otherwise fall back to ordinary ranking.
+	var unit_id := int(unit["id"])
+	var memory: Dictionary = target_memory.get(unit_id, {})
+	if memory.is_empty():
+		return -1
+	if tick > int(memory.get("until_tick", -1)):
+		target_memory.erase(unit_id)
+		return -1
+	var target_id := int(memory.get("target_id", -1))
+	var target: Variant = world.find_combat_target(target_id)
+	if target == null or float(target.get("hp", 0.0)) <= 0.0:
+		target_memory.erase(unit_id)
+		return -1
+	var team := int(unit.get("team", 0))
+	if world.are_teams_allied(team, int(target.get("team", 0))):
+		return -1
+	if not world.is_entity_visible_to(team, target):
+		return -1
+	var position := Vector2(unit.get("pos", Vector2.ZERO))
+	var target_position := Vector2(target.get("pos", Vector2.ZERO))
+	var combined := query_range + float(unit.get("footprint_radius", 0.0)) + float(target.get("footprint_radius", 0.0))
+	if position.distance_squared_to(target_position) > combined * combined + 0.000001:
+		return -1
+	var chase := float(unit.get("chase_range", 0.0)) + 0.0001
+	if position.distance_squared_to(target_position) > chase * chase:
+		return -1
+	return target_id
+
+
 func _target_remains_valid(world, unit: Dictionary, target: Variant) -> bool:
 	if target == null or float(target.get("hp", 0.0)) <= 0.0:
 		return false
@@ -367,7 +423,10 @@ func _target_remains_valid(world, unit: Dictionary, target: Variant) -> bool:
 	if bool(unit.get("attack_autonomous", false)) and not world.can_autonomously_target(unit, target):
 		return false
 	if not world.is_entity_visible_to(int(unit.get("team", 0)), target):
-		return false
+		# The per-tick combat order pass owns combat_unseen_ticks; a briefly
+		# fogged target stays engaged during the grace window.
+		if not bool(unit.get("attack_autonomous", false)) or int(unit.get("combat_unseen_ticks", 0)) > CombatRules.VISIBILITY_GRACE_TICKS:
+			return false
 	if not bool(unit.get("combat_pursuit", false)) and String(unit.get("stance", "passive")) == "stand_ground" and not world.is_unit_in_attack_range(unit, target):
 		return false
 	if bool(unit.get("attack_autonomous", false)):
