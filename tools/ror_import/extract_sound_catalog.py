@@ -14,14 +14,10 @@ import wave
 from pathlib import Path
 
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-REPO_ROOT = SCRIPT_DIR.parents[1]
-sys.path.insert(0, str(REPO_ROOT))
-sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from extract_graphics_catalog import find_drs_all, parse_drs  # noqa: E402
-from openage.convert.service.read.gamedata import load_gamespec  # noqa: E402
-from openage.convert.value_object.init.game_version import GameEdition, GameVersion  # noqa: E402
+from ror_dat import read_gamespec  # noqa: E402
 
 
 CACHE_SCHEMA_VERSION = 1
@@ -152,9 +148,7 @@ def main() -> int:
         archive_key = str(path.relative_to(args.game)).replace("\\", "/")
         archives[archive_key] = {"path": path, "data": data, "entries": entries}
     bindings = event_bindings(objects, graphics)
-    game_version = GameVersion(GameEdition("Local Rise of Rome", "ROR", "YES", [], [], {}, [], []))
-    with dat_path.open("rb") as dat_file:
-        root = load_gamespec(dat_file, game_version).value[0]
+    root = read_gamespec(dat_path)
 
     sounds = {}
     missing_audio = []

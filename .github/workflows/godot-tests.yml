@@ -3,9 +3,25 @@ name: Godot gameplay tests
 on:
   push:
     branches: [master]
-    paths: ['prototype/**', 'native/ror_pathfinding/**', 'tools/ror-run-tests.ps1', '.github/workflows/godot-tests.yml']
+    paths:
+      - 'prototype/**'
+      - 'native/ror_pathfinding/**'
+      - 'tools/ror_import/**'
+      - 'tools/ror_modern/**'
+      - 'tools/tests/test_ror_dat.py'
+      - 'tools/import-assets.ps1'
+      - 'tools/ror-run-tests.ps1'
+      - '.github/workflows/godot-tests.yml'
   pull_request:
-    paths: ['prototype/**', 'native/ror_pathfinding/**', 'tools/ror-run-tests.ps1', '.github/workflows/godot-tests.yml']
+    paths:
+      - 'prototype/**'
+      - 'native/ror_pathfinding/**'
+      - 'tools/ror_import/**'
+      - 'tools/ror_modern/**'
+      - 'tools/tests/test_ror_dat.py'
+      - 'tools/import-assets.ps1'
+      - 'tools/ror-run-tests.ps1'
+      - '.github/workflows/godot-tests.yml'
   workflow_dispatch:
     inputs:
       full:
@@ -34,6 +50,15 @@ jobs:
           ref: 507ed9d840c01a3c5b2a39af8bb4000bfac30bf5
           path: .tools/godot-cpp
           persist-credentials: false
+      - name: Test the standalone DAT reader
+        run: python -B -m unittest discover -s tools/tests -p test_ror_dat.py
+      - name: Test the standalone formation geometry
+        run: |
+          cmake -S tools/ror_modern -B .tools/formation-ci -G 'Visual Studio 17 2022' -A x64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build .tools/formation-ci --config Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake -E chdir .tools/formation-ci ctest -C Release --output-on-failure --no-tests=error
       - name: Install Godot 4.7.2
         run: |
           $archive = Join-Path $env:RUNNER_TEMP 'godot-4.7.2.zip'

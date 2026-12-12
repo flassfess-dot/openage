@@ -6,10 +6,10 @@
 #include <string>
 #include <string_view>
 
-#include "gamestate/formation/formation_layout.h"
+#include "formation_layout.h"
 
 
-namespace formation = openage::gamestate::formation;
+namespace formation = ror::formation;
 
 namespace {
 

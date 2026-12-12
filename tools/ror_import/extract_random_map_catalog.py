@@ -2,7 +2,7 @@
 
 """Export random-map parameters from the owner's Rise of Rome Empires.dat.
 
-The binary layout is read by the vendored openage parser. This exporter keeps
+The binary layout is read by the bundled RoR DAT reader. This exporter keeps
 source values intact; gameplay interpretation belongs to the Godot generator.
 """
 
@@ -13,19 +13,11 @@ import hashlib
 import json
 import sys
 from pathlib import Path
-from zlib import decompress
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from openage.convert.value_object.init.game_version import (  # noqa: E402
-    GameEdition,
-    GameVersion,
-)
-from openage.convert.value_object.read.media.datfile.empiresdat import (  # noqa: E402
-    EmpiresDatWrapper,
-)
+from ror_dat import read_map_data  # noqa: E402
 
 
 PROFILE_IDS = (
@@ -75,10 +67,7 @@ def main() -> int:
     args = parser.parse_args()
 
     source = args.dat.read_bytes()
-    version = GameVersion(GameEdition("Local Rise of Rome", "ROR", "YES", [], [], {}, [], []))
-    wrapper = EmpiresDatWrapper()
-    wrapper.read(decompress(source, -15), 0, version)
-    root = wrapper.empiresdat[0]
+    root = read_map_data(source)
     profiles = []
     for index, (info, map_record) in enumerate(zip(root.map_infos, root.maps)):
         profiles.append({

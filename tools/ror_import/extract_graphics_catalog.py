@@ -12,14 +12,9 @@ import sys
 from pathlib import Path
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from openage.convert.service.read.gamedata import load_gamespec  # noqa: E402
-from openage.convert.value_object.init.game_version import (  # noqa: E402
-    GameEdition,
-    GameVersion,
-)
+from ror_dat import read_gamespec  # noqa: E402
 
 
 CACHE_SCHEMA_VERSION = 1
@@ -162,9 +157,7 @@ def main() -> int:
         archive_key = str(path.relative_to(args.game)).replace("\\", "/")
         drs_archives[archive_key] = {"path": path, "data": data, "entries": entries}
 
-    game_version = GameVersion(GameEdition("Local Rise of Rome", "ROR", "YES", [], [], {}, [], []))
-    with dat_path.open("rb") as dat_file:
-        root = load_gamespec(dat_file, game_version).value[0]
+    root = read_gamespec(dat_path)
 
     entries: dict[str, object] = {}
     missing_slp = []

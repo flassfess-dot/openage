@@ -11,17 +11,10 @@ import sys
 from pathlib import Path
 
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from openage.convert.service.read.gamedata import load_gamespec  # noqa: E402
-from openage.convert.value_object.conversion.ror.internal_nyan_names import (  # noqa: E402
-    TERRAIN_GROUP_LOOKUPS,
-)
-from openage.convert.value_object.init.game_version import (  # noqa: E402
-    GameEdition,
-    GameVersion,
-)
+from ror_dat import read_gamespec  # noqa: E402
+from ror_dat.terrain_names import TERRAIN_GROUP_LOOKUPS  # noqa: E402
 from extract_graphics_catalog import find_drs_all, parse_drs, slp_frame_geometry  # noqa: E402
 
 
@@ -126,9 +119,7 @@ def main() -> int:
             return geometry
         return {"valid": False, "slp_id": slp_id, "source_drs": None, "frames": []}
 
-    game_version = GameVersion(GameEdition("Local Rise of Rome", "ROR", "YES", [], [], {}, [], []))
-    with dat_path.open("rb") as dat_file:
-        root = load_gamespec(dat_file, game_version).value[0]
+    root = read_gamespec(dat_path)
 
     terrains = {}
     for terrain_id, terrain in enumerate(root["terrains"].value):
